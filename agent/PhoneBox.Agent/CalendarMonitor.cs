@@ -89,9 +89,10 @@ public sealed class CalendarMonitor(ConfigStore config, ILogger<CalendarMonitor>
         StartingSoon(_snap.Events, names, minutes, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
     /// <summary>
-    /// From <paramref name="minutes"/> before an event's start until the start itself, so a notify rule fires once per
-    /// event and lets go when the meeting begins ("a calendar event is on" takes over from there). All-day events don't
-    /// count: they have no start worth a reminder.
+    /// From <paramref name="minutes"/> before an event's start until the start itself, so a rule acts when the window
+    /// opens and lets go when the meeting begins ("a calendar event is on" takes over from there). Overlapping windows
+    /// keep it on without a gap, so it acts for the first of them only. All-day events don't count: they have no start
+    /// worth a reminder.
     /// </summary>
     internal static CalendarEvent? StartingSoon(IEnumerable<CalendarEvent> events, string[] names, int minutes, long nowMs) =>
         events.Where(e => !e.AllDay && e.Start > nowMs && e.Start - nowMs <= minutes * 60_000L
