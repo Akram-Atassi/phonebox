@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using PhoneBox.Agent;
 using Xunit;
 
@@ -75,5 +76,55 @@ public sealed class CalendarSoonRuleTests
             Assert.Null(rules[2].Value); // no value: 10 minutes when checked
         }
         finally { File.Delete(path); }
+    }
+    [Fact]
+    public void OverlappingWindowsActOncePerEvent()
+    {
+        // N = 60 with meetings at +5 and +35 minutes: both windows are open, so the condition never lets go between them
+        var dir = Path.Combine(Path.GetTempPath(), $"phonebox-soon-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        PushStore? push = null;
+        try
+        {
+            var path = Path.Combine(dir, "config.json");
+            File.WriteAllText(path, """{ "rules": [ { "id": "soon", "name": "Soon", "when": "calendar-soon", "value": 60, "then": "notify", "text": "{detail}" } ] }""");
+            var cfg = new ConfigStore(path);
+            push = new PushStore(NullLogger<PushStore>.Instance, Path.Combine(dir, "push.json"));
+            var calendar = new CalendarMonitor(cfg, NullLogger<CalendarMonitor>.Instance);
+            var engine = new RuleEngine(cfg, push, new SessionMonitor(NullLogger<SessionMonitor>.Instance), new MediaMonitor(NullLogger<MediaMonitor>.Instance),
+                new SystemMonitor(NullLogger<SystemMonitor>.Instance), new PrivacyMonitor(NullLogger<PrivacyMonitor>.Instance), calendar,
+                new ObsMonitor(cfg, NullLogger<ObsMonitor>.Instance), new QuotaMonitor(NullLogger<QuotaMonitor>.Instance), new GitHubMonitor(NullLogger<GitHubMonitor>.Instance),
+                new BatteryMonitor(NullLogger<BatteryMonitor>.Instance), new PingMonitor(), new AudioControl(), NullLogger<RuleEngine>.Instance);
+
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            CalendarEvent At(string title, long start) => new(title, start, start + 30 * Minute, false, null, "Work", "#60a5fa");
+            void Feed(params CalendarEvent[] events) =>
+                typeof(CalendarMonitor).GetField("_snap", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .SetValue(calendar, new CalendarSnapshot(events, now, []));
+            List<string?> Notes(long seq) => push.Since(seq).Where(e => e.Kind == "notify").Select(e => e.Data!.Value.GetProperty("text").GetString()).ToList();
+
+            var seq = push.Seq;
+            Feed(At("Standup", now + 5 * Minute), At("Design review", now + 35 * Minute));
+            engine.Evaluate();
+            engine.Evaluate(); // the same event: no second action
+            Assert.Equal(["Standup"], Notes(seq));
+            Assert.Contains("soon", engine.Active());
+
+            seq = push.Seq;
+            Feed(At("Standup", now - Minute), At("Design review", now + 29 * Minute)); // the standup began
+            engine.Evaluate();
+            engine.Evaluate();
+            Assert.Equal(["Design review"], Notes(seq));
+
+            seq = push.Seq;
+            Feed(At("Standup", now - Minute), At("Design review", now + 29 * Minute), At("Standup", now + 40 * Minute)); // same title, later start
+            engine.Evaluate();
+            Assert.Empty(Notes(seq)); // still the review coming up first
+        }
+        finally
+        {
+            push?.Dispose();
+            Directory.Delete(dir, true);
+        }
     }
 }

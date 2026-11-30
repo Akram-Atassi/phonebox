@@ -28,6 +28,9 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
         public bool Active;
         public long TrueSince;
         public long FalseSince;
+        // the events a "calendar-soon" rule has acted for since it became active: when windows overlap the condition
+        // never lets go, so the rule acts again for each event that comes up next
+        public readonly HashSet<string> Subjects = [];
     }
 
     // keyed by the rule's serialized form, so editing a rule ends the old version and starts the new one
@@ -91,7 +94,8 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
         foreach (var (key, rule) in keys)
         {
             if (!_states.TryGetValue(key, out var st)) _states[key] = st = new RuleState(rule);
-            var (holds, detail) = Allowed(rule, clock) ? Check(rule) : (false, "");
+            string? subject = null;
+            var (holds, detail) = Allowed(rule, clock) ? Check(rule, out subject) : (false, "");
             if (holds) { st.FalseSince = 0; if (st.TrueSince == 0) st.TrueSince = now; }
             else { st.TrueSince = 0; if (st.FalseSince == 0) st.FalseSince = now; }
 
@@ -103,12 +107,21 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             {
                 st.Active = true;
                 _fired[rule.Id] = now;
+                if (subject is not null) st.Subjects.Add(subject);
                 log.LogInformation("rule {Id} fired ({Detail})", rule.Id, detail);
+                Do(rule, detail);
+            }
+            else if (holds && st.Active && cooled && subject is not null && st.Subjects.Add(subject))
+            {
+                // still active, but for another event now (its window overlapped the last one's): act as on a new window
+                _fired[rule.Id] = now;
+                log.LogInformation("rule {Id} fired again ({Detail})", rule.Id, detail);
                 Do(rule, detail);
             }
             else if (!holds && st.Active && (now - st.FalseSince >= ReleaseSec * 1000L || rule.When == "time"))
             {
                 st.Active = false;
+                st.Subjects.Clear();
                 log.LogInformation("rule {Id} ended", rule.Id);
                 if (rule.WhileActive) Undo(rule);
             }
@@ -220,8 +233,11 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
         report?.Temp is { } temp && nowMs - report.At < PhoneReportFreshMs && temp >= (limit ?? 40)
             ? (true, $"Phone battery {temp:0} °C") : (false, "");
 
-    private (bool Holds, string Detail) Check(RuleConfig r)
+    /// <param name="subject">For conditions that can move from one thing to another while they hold (the calendar's next
+    /// event), which one holds it now; null for the rest.</param>
+    private (bool Holds, string Detail) Check(RuleConfig r, out string? subject)
     {
+        subject = null;
         var match = r.Match?.Trim() ?? "";
         var names = match.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         switch (r.When)
@@ -274,7 +290,9 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             case "calendar-soon":
             {
                 var ev = calendar.StartingSoon(names, CalendarSoonMinutes(r.Value));
-                return ev is null ? (false, "") : (true, ev.Title);
+                if (ev is null) return (false, "");
+                subject = $"{ev.Start}|{ev.Title}"; // a recurring event has a start per occurrence
+                return (true, ev.Title);
             }
             case "cpu-temp-above":
                 return CpuTempAbove(system.Snapshot()?.CpuTemp, r.Value);
