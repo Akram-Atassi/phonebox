@@ -83,6 +83,20 @@ public sealed class CalendarMonitor(ConfigStore config, ILogger<CalendarMonitor>
         return _snap.Events.FirstOrDefault(e => !e.AllDay && e.Start <= now && e.End > now
             && (names.Length == 0 || names.Any(n => e.Title.Contains(n, StringComparison.OrdinalIgnoreCase))));
     }
+
+    /// <summary>The next event (not all-day) that starts within <paramref name="minutes"/>, if any, optionally by title.</summary>
+    public CalendarEvent? StartingSoon(string[] names, int minutes) =>
+        StartingSoon(_snap.Events, names, minutes, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+
+    /// <summary>
+    /// From <paramref name="minutes"/> before an event's start until the start itself, so a notify rule fires once per
+    /// event and lets go when the meeting begins ("a calendar event is on" takes over from there). All-day events don't
+    /// count: they have no start worth a reminder.
+    /// </summary>
+    internal static CalendarEvent? StartingSoon(IEnumerable<CalendarEvent> events, string[] names, int minutes, long nowMs) =>
+        events.Where(e => !e.AllDay && e.Start > nowMs && e.Start - nowMs <= minutes * 60_000L
+                && (names.Length == 0 || names.Any(n => e.Title.Contains(n, StringComparison.OrdinalIgnoreCase))))
+            .MinBy(e => e.Start);
 }
 
 /// <summary>A small iCalendar reader: VEVENTs with time zones and the common recurrence rules.</summary>

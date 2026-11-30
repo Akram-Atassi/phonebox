@@ -202,6 +202,9 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
     internal static int SustainSec(RuleConfig rule) =>
         rule.ForSec > 0 ? rule.ForSec : rule.When is "cpu-above" or "cpu-temp-above" ? CpuSustainSec : 0;
 
+    /// <summary>"A calendar event starts in N minutes": 10 by default, 1 to 120.</summary>
+    internal static int CalendarSoonMinutes(double? value) => (int)Math.Clamp(Math.Round(value ?? 10), 1, 120);
+
     /// <summary>The CPU temperature (from the hardware sensors) at or above the limit, 85 °C by default.</summary>
     internal static (bool Holds, string Detail) CpuTempAbove(double? temp, double? limit) =>
         temp >= (limit ?? 85) ? (true, $"CPU {temp:0} °C") : (false, "");
@@ -266,6 +269,11 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             case "calendar-event":
             {
                 var ev = calendar.Current(names);
+                return ev is null ? (false, "") : (true, ev.Title);
+            }
+            case "calendar-soon":
+            {
+                var ev = calendar.StartingSoon(names, CalendarSoonMinutes(r.Value));
                 return ev is null ? (false, "") : (true, ev.Title);
             }
             case "cpu-temp-above":
