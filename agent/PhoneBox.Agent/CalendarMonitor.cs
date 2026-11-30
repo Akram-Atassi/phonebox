@@ -84,9 +84,12 @@ public sealed class CalendarMonitor(ConfigStore config, ILogger<CalendarMonitor>
             && (names.Length == 0 || names.Any(n => e.Title.Contains(n, StringComparison.OrdinalIgnoreCase))));
     }
 
-    /// <summary>The next event (not all-day) that starts within <paramref name="minutes"/>, if any, optionally by title.</summary>
-    public CalendarEvent? StartingSoon(string[] names, int minutes) =>
-        StartingSoon(_snap.Events, names, minutes, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    /// <summary>
+    /// The next events (not all-day) that start within <paramref name="minutes"/>, optionally by title: the soonest one,
+    /// and any other starting at the same time. Empty when none.
+    /// </summary>
+    public IReadOnlyList<CalendarEvent> StartingSoon(string[] names, int minutes) =>
+        StartingNext(_snap.Events, names, minutes, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
     /// <summary>
     /// From <paramref name="minutes"/> before an event's start until the start itself, so a rule acts when the window
@@ -94,10 +97,19 @@ public sealed class CalendarMonitor(ConfigStore config, ILogger<CalendarMonitor>
     /// keep it on without a gap; the rule engine acts again when the soonest event changes, so each event gets its
     /// action. All-day events don't count: they have no start worth a reminder.
     /// </summary>
-    internal static CalendarEvent? StartingSoon(IEnumerable<CalendarEvent> events, string[] names, int minutes, long nowMs) =>
-        events.Where(e => !e.AllDay && e.Start > nowMs && e.Start - nowMs <= minutes * 60_000L
+    internal static IReadOnlyList<CalendarEvent> StartingNext(IEnumerable<CalendarEvent> events, string[] names, int minutes, long nowMs)
+    {
+        var soon = events.Where(e => !e.AllDay && e.Start > nowMs && e.Start - nowMs <= minutes * 60_000L
                 && (names.Length == 0 || names.Any(n => e.Title.Contains(n, StringComparison.OrdinalIgnoreCase))))
-            .MinBy(e => e.Start);
+            .ToList();
+        if (soon.Count == 0) return [];
+        var first = soon.Min(e => e.Start);
+        return soon.Where(e => e.Start == first).ToList(); // events starting together leave the window together
+    }
+
+    /// <summary>The soonest of <see cref="StartingNext"/>, if any.</summary>
+    internal static CalendarEvent? StartingSoon(IEnumerable<CalendarEvent> events, string[] names, int minutes, long nowMs) =>
+        StartingNext(events, names, minutes, nowMs).FirstOrDefault();
 }
 
 /// <summary>A small iCalendar reader: VEVENTs with time zones and the common recurrence rules.</summary>

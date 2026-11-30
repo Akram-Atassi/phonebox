@@ -94,8 +94,8 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
         foreach (var (key, rule) in keys)
         {
             if (!_states.TryGetValue(key, out var st)) _states[key] = st = new RuleState(rule);
-            string? subject = null;
-            var (holds, detail) = Allowed(rule, clock) ? Check(rule, out subject) : (false, "");
+            IReadOnlyList<(string Key, string Detail)>? subjects = null;
+            var (holds, detail) = Allowed(rule, clock) ? Check(rule, out subjects) : (false, "");
             if (holds) { st.FalseSince = 0; if (st.TrueSince == 0) st.TrueSince = now; }
             else { st.TrueSince = 0; if (st.FalseSince == 0) st.FalseSince = now; }
 
@@ -107,16 +107,19 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             {
                 st.Active = true;
                 _fired[rule.Id] = now;
-                if (subject is not null) st.Subjects.Add(subject);
+                foreach (var s in subjects ?? []) st.Subjects.Add(s.Key);
                 log.LogInformation("rule {Id} fired ({Detail})", rule.Id, detail);
                 Do(rule, detail);
             }
-            else if (holds && st.Active && cooled && subject is not null && st.Subjects.Add(subject))
+            else if (sustained && st.Active && cooled && subjects?.Where(s => !st.Subjects.Contains(s.Key)).ToList() is { Count: > 0 } fresh)
             {
-                // still active, but for another event now (its window overlapped the last one's): act as on a new window
+                // still active, but for other events now (their window overlapped the last one's): act as on a new
+                // window, for those only
                 _fired[rule.Id] = now;
-                log.LogInformation("rule {Id} fired again ({Detail})", rule.Id, detail);
-                Do(rule, detail);
+                foreach (var s in fresh) st.Subjects.Add(s.Key);
+                var again = string.Join(" · ", fresh.Select(s => s.Detail));
+                log.LogInformation("rule {Id} fired again ({Detail})", rule.Id, again);
+                Do(rule, again);
             }
             else if (!holds && st.Active && (now - st.FalseSince >= ReleaseSec * 1000L || rule.When == "time"))
             {
@@ -233,11 +236,11 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
         report?.Temp is { } temp && nowMs - report.At < PhoneReportFreshMs && temp >= (limit ?? 40)
             ? (true, $"Phone battery {temp:0} °C") : (false, "");
 
-    /// <param name="subject">For conditions that can move from one thing to another while they hold (the calendar's next
-    /// event), which one holds it now; null for the rest.</param>
-    private (bool Holds, string Detail) Check(RuleConfig r, out string? subject)
+    /// <param name="subjects">For conditions that can move from one thing to another while they hold (the calendar's next
+    /// events), the things that hold it now, each with its own detail; null for the rest.</param>
+    private (bool Holds, string Detail) Check(RuleConfig r, out IReadOnlyList<(string Key, string Detail)>? subjects)
     {
-        subject = null;
+        subjects = null;
         var match = r.Match?.Trim() ?? "";
         var names = match.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         switch (r.When)
@@ -289,10 +292,10 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             }
             case "calendar-soon":
             {
-                var ev = calendar.StartingSoon(names, CalendarSoonMinutes(r.Value));
-                if (ev is null) return (false, "");
-                subject = $"{ev.Start}|{ev.Title}"; // a recurring event has a start per occurrence
-                return (true, ev.Title);
+                var next = calendar.StartingSoon(names, CalendarSoonMinutes(r.Value));
+                if (next.Count == 0) return (false, "");
+                subjects = next.Select(e => ($"{e.Start}|{e.Title}", e.Title)).ToList(); // a recurring event has a start per occurrence
+                return (true, string.Join(" · ", next.Select(e => e.Title)));
             }
             case "cpu-temp-above":
                 return CpuTempAbove(system.Snapshot()?.CpuTemp, r.Value);

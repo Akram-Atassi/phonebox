@@ -77,54 +77,92 @@ public sealed class CalendarSoonRuleTests
         }
         finally { File.Delete(path); }
     }
+    /// <summary>A rule engine with one calendar-soon rule (N = 60) and a calendar whose events the test sets.</summary>
+    private sealed class Engine : IDisposable
+    {
+        private readonly string _dir = Path.Combine(Path.GetTempPath(), $"phonebox-soon-{Guid.NewGuid():N}");
+        private readonly CalendarMonitor _calendar;
+        public readonly PushStore Push;
+        public readonly RuleEngine Rules;
+        public readonly long Now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        public Engine(int forSec = 0)
+        {
+            Directory.CreateDirectory(_dir);
+            var path = Path.Combine(_dir, "config.json");
+            File.WriteAllText(path, $$"""{ "rules": [ { "id": "soon", "name": "Soon", "when": "calendar-soon", "value": 60, "forSec": {{forSec}}, "then": "notify", "text": "{detail}" } ] }""");
+            var cfg = new ConfigStore(path);
+            Push = new PushStore(NullLogger<PushStore>.Instance, Path.Combine(_dir, "push.json"));
+            _calendar = new CalendarMonitor(cfg, NullLogger<CalendarMonitor>.Instance);
+            Rules = new RuleEngine(cfg, Push, new SessionMonitor(NullLogger<SessionMonitor>.Instance), new MediaMonitor(NullLogger<MediaMonitor>.Instance),
+                new SystemMonitor(NullLogger<SystemMonitor>.Instance), new PrivacyMonitor(NullLogger<PrivacyMonitor>.Instance), _calendar,
+                new ObsMonitor(cfg, NullLogger<ObsMonitor>.Instance), new QuotaMonitor(NullLogger<QuotaMonitor>.Instance), new GitHubMonitor(NullLogger<GitHubMonitor>.Instance),
+                new BatteryMonitor(NullLogger<BatteryMonitor>.Instance), new PingMonitor(), new AudioControl(), NullLogger<RuleEngine>.Instance);
+        }
+
+        public CalendarEvent At(string title, long startsIn) => new(title, Now + startsIn, Now + startsIn + 30 * Minute, false, null, "Work", "#60a5fa");
+
+        public void Feed(params CalendarEvent[] events) =>
+            typeof(CalendarMonitor).GetField("_snap", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .SetValue(_calendar, new CalendarSnapshot(events.OrderBy(e => e.Start).ThenBy(e => e.Title).ToList(), Now, []));
+
+        /// <summary>Runs one pass and returns the notification texts it sent.</summary>
+        public List<string?> Pass()
+        {
+            var seq = Push.Seq;
+            Rules.Evaluate();
+            return Push.Since(seq).Where(e => e.Kind == "notify").Select(e => e.Data!.Value.GetProperty("text").GetString()).ToList();
+        }
+
+        public void Dispose() { Push.Dispose(); Directory.Delete(_dir, true); }
+    }
+
     [Fact]
     public void OverlappingWindowsActOncePerEvent()
     {
         // N = 60 with meetings at +5 and +35 minutes: both windows are open, so the condition never lets go between them
-        var dir = Path.Combine(Path.GetTempPath(), $"phonebox-soon-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(dir);
-        PushStore? push = null;
-        try
-        {
-            var path = Path.Combine(dir, "config.json");
-            File.WriteAllText(path, """{ "rules": [ { "id": "soon", "name": "Soon", "when": "calendar-soon", "value": 60, "then": "notify", "text": "{detail}" } ] }""");
-            var cfg = new ConfigStore(path);
-            push = new PushStore(NullLogger<PushStore>.Instance, Path.Combine(dir, "push.json"));
-            var calendar = new CalendarMonitor(cfg, NullLogger<CalendarMonitor>.Instance);
-            var engine = new RuleEngine(cfg, push, new SessionMonitor(NullLogger<SessionMonitor>.Instance), new MediaMonitor(NullLogger<MediaMonitor>.Instance),
-                new SystemMonitor(NullLogger<SystemMonitor>.Instance), new PrivacyMonitor(NullLogger<PrivacyMonitor>.Instance), calendar,
-                new ObsMonitor(cfg, NullLogger<ObsMonitor>.Instance), new QuotaMonitor(NullLogger<QuotaMonitor>.Instance), new GitHubMonitor(NullLogger<GitHubMonitor>.Instance),
-                new BatteryMonitor(NullLogger<BatteryMonitor>.Instance), new PingMonitor(), new AudioControl(), NullLogger<RuleEngine>.Instance);
+        using var e = new Engine();
+        e.Feed(e.At("Standup", 5 * Minute), e.At("Design review", 35 * Minute));
+        Assert.Equal(["Standup"], e.Pass());
+        Assert.Empty(e.Pass()); // the same event: no second action
+        Assert.Contains("soon", e.Rules.Active());
 
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            CalendarEvent At(string title, long start) => new(title, start, start + 30 * Minute, false, null, "Work", "#60a5fa");
-            void Feed(params CalendarEvent[] events) =>
-                typeof(CalendarMonitor).GetField("_snap", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                    .SetValue(calendar, new CalendarSnapshot(events, now, []));
-            List<string?> Notes(long seq) => push.Since(seq).Where(e => e.Kind == "notify").Select(e => e.Data!.Value.GetProperty("text").GetString()).ToList();
+        e.Feed(e.At("Standup", -Minute), e.At("Design review", 29 * Minute)); // the standup began
+        Assert.Equal(["Design review"], e.Pass());
+        Assert.Empty(e.Pass());
 
-            var seq = push.Seq;
-            Feed(At("Standup", now + 5 * Minute), At("Design review", now + 35 * Minute));
-            engine.Evaluate();
-            engine.Evaluate(); // the same event: no second action
-            Assert.Equal(["Standup"], Notes(seq));
-            Assert.Contains("soon", engine.Active());
+        e.Feed(e.At("Standup", -Minute), e.At("Design review", 29 * Minute), e.At("Standup", 40 * Minute)); // same title, later start
+        Assert.Empty(e.Pass()); // still the review coming up first
+    }
 
-            seq = push.Seq;
-            Feed(At("Standup", now - Minute), At("Design review", now + 29 * Minute)); // the standup began
-            engine.Evaluate();
-            engine.Evaluate();
-            Assert.Equal(["Design review"], Notes(seq));
+    [Fact]
+    public void EventsStartingTogetherEachGetTheAction()
+    {
+        using var e = new Engine();
+        e.Feed(e.At("Standup", 5 * Minute), e.At("Design review", 5 * Minute));
+        Assert.Equal(["Design review · Standup"], e.Pass()); // one window for both, both named
+        Assert.Empty(e.Pass());
 
-            seq = push.Seq;
-            Feed(At("Standup", now - Minute), At("Design review", now + 29 * Minute), At("Standup", now + 40 * Minute)); // same title, later start
-            engine.Evaluate();
-            Assert.Empty(Notes(seq)); // still the review coming up first
-        }
-        finally
-        {
-            push?.Dispose();
-            Directory.Delete(dir, true);
-        }
+        e.Feed(e.At("Standup", 5 * Minute), e.At("Design review", 5 * Minute), e.At("1:1", 5 * Minute)); // added later at the same time
+        Assert.Equal(["1:1"], e.Pass()); // only the new one
+    }
+
+    [Fact]
+    public void ARepeatWaitsForTheRulesOwnDurationAfterAnInterruption()
+    {
+        using var e = new Engine(forSec: 1);
+        e.Feed(e.At("Standup", 5 * Minute));
+        Assert.Empty(e.Pass()); // has to hold for a second first
+        Thread.Sleep(1100);
+        Assert.Equal(["Standup"], e.Pass());
+
+        e.Feed(); // a moment without an event (shorter than the rule's rest time, so it stays active)
+        Assert.Empty(e.Pass());
+        Assert.Contains("soon", e.Rules.Active());
+
+        e.Feed(e.At("Design review", 6 * Minute));
+        Assert.Empty(e.Pass()); // a new event, but the condition is back only now
+        Thread.Sleep(1100);
+        Assert.Equal(["Design review"], e.Pass());
     }
 }
