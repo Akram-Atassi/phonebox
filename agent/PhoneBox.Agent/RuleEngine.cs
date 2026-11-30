@@ -294,7 +294,9 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             {
                 var next = calendar.StartingSoon(names, CalendarSoonMinutes(r.Value));
                 if (next.Count == 0) return (false, "");
-                subjects = next.Select(e => ($"{e.Start}|{e.Title}", e.Title)).ToList(); // a recurring event has a start per occurrence
+                // the calendar tells apart same-titled events at the same time from two calendars; the start, a recurring
+                // event's occurrences
+                subjects = next.Select(e => ($"{e.Calendar}|{e.Start}|{e.Title}", e.Title)).ToList();
                 return (true, string.Join(" · ", next.Select(e => e.Title)));
             }
             case "cpu-temp-above":

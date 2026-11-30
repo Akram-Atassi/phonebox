@@ -100,7 +100,7 @@ public sealed class CalendarSoonRuleTests
                 new BatteryMonitor(NullLogger<BatteryMonitor>.Instance), new PingMonitor(), new AudioControl(), NullLogger<RuleEngine>.Instance);
         }
 
-        public CalendarEvent At(string title, long startsIn) => new(title, Now + startsIn, Now + startsIn + 30 * Minute, false, null, "Work", "#60a5fa");
+        public CalendarEvent At(string title, long startsIn, string calendar = "Work") => new(title, Now + startsIn, Now + startsIn + 30 * Minute, false, null, calendar, "#60a5fa");
 
         public void Feed(params CalendarEvent[] events) =>
             typeof(CalendarMonitor).GetField("_snap", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
@@ -145,6 +145,10 @@ public sealed class CalendarSoonRuleTests
 
         e.Feed(e.At("Standup", 5 * Minute), e.At("Design review", 5 * Minute), e.At("1:1", 5 * Minute)); // added later at the same time
         Assert.Equal(["1:1"], e.Pass()); // only the new one
+
+        e.Feed(e.At("Standup", 5 * Minute), e.At("Design review", 5 * Minute), e.At("1:1", 5 * Minute), e.At("1:1", 5 * Minute, "Personal"));
+        Assert.Equal(["1:1"], e.Pass()); // the same title and time in another calendar is another event
+        Assert.Empty(e.Pass());
     }
 
     [Fact]
