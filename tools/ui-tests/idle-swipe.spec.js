@@ -79,7 +79,17 @@ test('a tap inside a Custom HTML widget restarts the idle timer', async ({ page 
   // without the tap, idle return would start 30 s after the arrow key
   expect(await queuedWithin(page, 25_000), 'EXPECTED: a tap inside the widget restarts the idle timer | ACTUAL: idle return ignored it').toBe(false);
   expect(await activeDot(page)).toBe(1);
-  expect(await queuedWithin(page, 10_000)).toBe(true);
+
+  // a tap during the countdown keeps the page, as a touch on the panel itself does
+  for (let t = 0; t < 10_000 && !(await page.evaluate(() => document.getElementById('navCard').classList.contains('on'))); t += 250) {
+    await page.clock.runFor(250);
+  }
+  await expect(page.locator('#navCard')).toHaveClass(/\bon\b/);
+  await page.waitForTimeout(1100); // the frame passes on one touch a second at most, whichever clock its page runs on
+  await frame.locator('p').click();
+  await page.clock.runFor(500);
+  await expect(page.locator('#navCard')).not.toHaveClass(/\bon\b/);
+  expect(await activeDot(page)).toBe(1);
 });
 
 test('a page the panel lands on again after a rebuild does not restart the idle timer', async ({ page }) => {
