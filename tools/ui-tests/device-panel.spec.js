@@ -38,6 +38,17 @@ test("the device's own home page wins over the global one", async ({ page }) => 
   expect(await homeIndex()).toBe(1);
 });
 
+test('the panel opens on the home page (#1017)', async ({ page }) => {
+  // the device's own home page, the one for all devices, and none (the first page)
+  await load(page, '/panel/?device=monitor', { homePage: 'b' });
+  await expect(page.locator('#dots i').nth(1)).toHaveClass('on');
+  await load(page, '/panel/?device=monitor', { display: { homePage: 'b' } });
+  await expect(page.locator('#dots i').nth(1)).toHaveClass('on');
+  await load(page, '/panel/?device=monitor');
+  await expect(page.locator('#dots i').nth(0)).toHaveClass('on');
+  await expect(page.locator('#dots i.on')).toHaveCount(1);
+});
+
 test('Settings › Phones: a device home page lists its own pages, and empty follows the home page of all devices', async ({ page }) => {
   await page.goto('/settings/#general');
   const card = page.locator('#phoneList .phone-row').first();

@@ -1925,7 +1925,10 @@ export function buildLayout() {
     sec.dataset.id = p.id;
     pager.appendChild(sec);
   });
-  const idx = Math.max(0, pages.findIndex((p) => p.id === prevId));
+  // a new layout keeps the page that was showing; the first one (the app just opened), or one without that page, starts
+  // on the home page (this device's own, else the one for all devices), the page the idle return and Back key go to
+  const kept = pages.findIndex((p) => p.id === prevId);
+  const idx = kept >= 0 ? kept : homeIndex();
   if (pagePaused && (pages.length < 2 || (pausedPageId && pages[idx]?.id !== pausedPageId))) {
     pagePaused = false;
     pausedPageId = null;
