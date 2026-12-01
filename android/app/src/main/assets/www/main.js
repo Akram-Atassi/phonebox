@@ -2498,8 +2498,9 @@ export function onScroll() {
   if (p === curPage) return;
   const prev = curPage;
   curPage = p;
-  const going = goingTo && goingTo.page === p && Date.now() < goingTo.until;
-  goingTo = null;
+  // a smooth goPage() over several pages passes the ones between: they are still its move, until it lands or runs out
+  const going = !!goingTo && Date.now() < goingTo.until;
+  if (!going || goingTo.page === p) goingTo = null;
   if (!going && prev >= 0) lastTouch = Date.now(); // a swipe (#1015); the panel's own switches leave the idle timer alone
   if (prev >= 0 && pagePaused) setPagePaused(false, { feedback: false, resume: false });
   updateDots();

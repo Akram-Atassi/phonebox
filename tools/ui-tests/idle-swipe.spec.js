@@ -107,3 +107,22 @@ test('a page the panel lands on again after a rebuild does not restart the idle 
   // idle return starts 30 s after the arrow key, not 30 s after the rebuild
   expect(await queuedWithin(page, 14_000), 'EXPECTED: idle return on time | ACTUAL: the rebuild counted as a touch').toBe(true);
 });
+
+test('a move by the panel over several pages is not a swipe, also on the pages it passes', async ({ page }) => {
+  await show(page);
+  expect(await queuedWithin(page, 40_000)).toBe(false);
+  // the panel's own smooth move from One to Three passes Two first: the pager reports each page it crosses
+  await page.evaluate(async () => {
+    const { goPage } = await import('/panel/main.js');
+    const pager = document.getElementById('pager');
+    goPage(2);
+    pager.style.scrollSnapType = 'none';
+    for (const i of [1, 2]) {
+      pager.scrollLeft = i * pager.clientWidth;
+      pager.dispatchEvent(new Event('scroll'));
+    }
+  });
+  expect(await activeDot(page)).toBe(2);
+  // no touch came in, so the idle timer is still old: the countdown back to One starts at once
+  expect(await queuedWithin(page, 2_000)).toBe(true);
+});
