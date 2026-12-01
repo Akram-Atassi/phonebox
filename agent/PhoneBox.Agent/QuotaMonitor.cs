@@ -844,6 +844,9 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         if (shared.NextAt <= nowMs) return false;
         _claudeNextAt = Math.Max(_claudeNextAt, shared.NextAt);
         if (shared.Error is { Length: > 0 } error) _claude = Keep(plan, error);
+        // No reading to show (the cache is missing or unusable) while the wait runs: keep the card with a short status
+        // instead of dropping it until the next check (#1012). No request goes out before that time.
+        else _claude ??= Keep(plan, $"Checking Claude usage; next check at {DateTimeOffset.FromUnixTimeMilliseconds(_claudeNextAt).ToLocalTime():HH:mm}");
         return false;
     }
 
