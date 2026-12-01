@@ -126,3 +126,20 @@ test('a move by the panel over several pages is not a swipe, also on the pages i
   // no touch came in, so the idle timer is still old: the countdown back to One starts at once
   expect(await queuedWithin(page, 2_000)).toBe(true);
 });
+
+test('the panel staying on its page leaves no mark that hides the next swipe', async ({ page }) => {
+  await show(page);
+  expect(await queuedWithin(page, 40_000)).toBe(false);
+  // a resize or the current page's overview tile goes to the page already shown; then a swipe from inside a widget
+  await page.evaluate(async () => {
+    const { goPage } = await import('/panel/main.js');
+    goPage(0, true);
+    const pager = document.getElementById('pager');
+    pager.style.scrollSnapType = 'none';
+    pager.scrollLeft = pager.clientWidth;
+    pager.dispatchEvent(new Event('scroll'));
+  });
+  expect(await activeDot(page)).toBe(1);
+  // the swipe counted as a touch: no countdown back to One soon after it
+  expect(await queuedWithin(page, 2_000)).toBe(false);
+});

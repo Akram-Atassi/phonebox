@@ -2207,7 +2207,8 @@ export function noteFrameTouch() { lastTouch = Date.now(); }
 const pageWidth = () => pager.clientWidth || window.innerWidth;
 export function goPage(i, instant = false) {
   i = Math.max(0, Math.min(pages.length - 1, i));
-  goingTo = { page: i, until: Date.now() + 1500 };
+  // only a move to another page: staying put (a resize, the current page's tile) must leave no mark behind
+  goingTo = i !== curPage ? { page: i, until: Date.now() + 1500 } : null;
   if (curPage >= 0 && i !== curPage && pagePaused) setPagePaused(false, { feedback: false, resume: false });
   if (!instant) { pager.scrollTo({ left: i * pageWidth(), behavior: 'smooth' }); return; }
   // scroll-snap-stop: always would stop a programmatic jump at the next page, so snapping is paused for the jump.
