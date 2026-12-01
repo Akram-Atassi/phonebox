@@ -14166,7 +14166,7 @@
     "tr": {
       "catalog": {
         "Next alarm": "Sonraki alarm",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Telefonun Saat uygulamasındaki bir sonraki alarm, geri sayımla; Saat uygulamasını açmak için dokunun, alarm eklemek için +. Yalnızca telefon uygulamasında.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Telefonun bir sonraki alarmı (durum çubuğundaki), geri sayımla; Saat uygulamasını açmak için dokunun, alarm eklemek için +. Yalnızca telefon uygulamasında.",
         "Title (empty = Next alarm)": "Başlık (boş = Sonraki alarm)",
         "Show the time left": "Kalan süreyi göster"
       },
@@ -14181,7 +14181,7 @@
     "de": {
       "catalog": {
         "Next alarm": "Nächster Wecker",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Der nächste Wecker aus der Uhr-App des Telefons, mit Countdown; tippen öffnet die Uhr-App, + fügt einen Wecker hinzu. Nur in der Telefon-App.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Der nächste Wecker des Telefons (der in der Statusleiste), mit Countdown; tippen öffnet die Uhr-App, + fügt einen Wecker hinzu. Nur in der Telefon-App.",
         "Title (empty = Next alarm)": "Titel (leer = Nächster Wecker)",
         "Show the time left": "Verbleibende Zeit anzeigen"
       },
@@ -14196,7 +14196,7 @@
     "fr": {
       "catalog": {
         "Next alarm": "Prochaine alarme",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "La prochaine alarme de l'app Horloge du téléphone, avec un compte à rebours ; touchez pour ouvrir l'Horloge, + pour ajouter une alarme. Application du téléphone uniquement.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "La prochaine alarme du téléphone (celle de la barre d'état), avec un compte à rebours ; touchez pour ouvrir l'app Horloge, + pour ajouter une alarme. Application téléphone uniquement.",
         "Title (empty = Next alarm)": "Titre (vide = Prochaine alarme)",
         "Show the time left": "Afficher le temps restant"
       },
@@ -14211,7 +14211,7 @@
     "es": {
       "catalog": {
         "Next alarm": "Próxima alarma",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "La próxima alarma de la app Reloj del teléfono, con cuenta atrás; toca para abrir Reloj, + para añadir una alarma. Solo en la app del teléfono.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "La próxima alarma del teléfono (la de la barra de estado), con cuenta atrás; toca para abrir la app Reloj, + para añadir una alarma. Solo en la app del teléfono.",
         "Title (empty = Next alarm)": "Título (vacío = Próxima alarma)",
         "Show the time left": "Mostrar el tiempo restante"
       },
@@ -14226,7 +14226,7 @@
     "it": {
       "catalog": {
         "Next alarm": "Prossima sveglia",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "La prossima sveglia dell'app Orologio del telefono, con conto alla rovescia; tocca per aprire Orologio, + per aggiungere una sveglia. Solo nell'app del telefono.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "La prossima sveglia del telefono (quella nella barra di stato), con conto alla rovescia; tocca per aprire l'app Orologio, + per aggiungere una sveglia. Solo nell'app del telefono.",
         "Title (empty = Next alarm)": "Titolo (vuoto = Prossima sveglia)",
         "Show the time left": "Mostra il tempo rimanente"
       },
@@ -14241,7 +14241,7 @@
     "pt": {
       "catalog": {
         "Next alarm": "Próximo alarme",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "O próximo alarme da app Relógio do telemóvel, com contagem decrescente; toque para abrir o Relógio, + para adicionar um alarme. Apenas na app do telemóvel.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "O próximo alarme do telemóvel (o da barra de estado), com contagem decrescente; toque para abrir a app Relógio, + para adicionar um alarme. Só na app do telemóvel.",
         "Title (empty = Next alarm)": "Título (vazio = Próximo alarme)",
         "Show the time left": "Mostrar o tempo restante"
       },
@@ -14256,7 +14256,7 @@
     "pt-BR": {
       "catalog": {
         "Next alarm": "Próximo alarme",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "O próximo alarme do app Relógio do celular, com contagem regressiva; toque para abrir o Relógio, + para adicionar um alarme. Somente no app do celular.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "O próximo alarme do celular (o da barra de status), com contagem regressiva; toque para abrir o app Relógio, + para adicionar um alarme. Só no app do celular.",
         "Title (empty = Next alarm)": "Título (vazio = Próximo alarme)",
         "Show the time left": "Mostrar o tempo restante"
       },
@@ -14271,7 +14271,7 @@
     "ro": {
       "catalog": {
         "Next alarm": "Următoarea alarmă",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Următoarea alarmă din aplicația Ceas a telefonului, cu numărătoare inversă; atingeți pentru a deschide Ceasul, + pentru a adăuga o alarmă. Doar în aplicația telefonului.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Următoarea alarmă a telefonului (cea din bara de stare), cu numărătoare inversă; atinge pentru a deschide aplicația Ceas, + pentru a adăuga o alarmă. Doar în aplicația pentru telefon.",
         "Title (empty = Next alarm)": "Titlu (gol = Următoarea alarmă)",
         "Show the time left": "Afișează timpul rămas"
       },
@@ -14286,7 +14286,7 @@
     "nl": {
       "catalog": {
         "Next alarm": "Volgende wekker",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "De volgende wekker uit de Klok-app van de telefoon, met aftelling; tik om de Klok-app te openen, + om een wekker toe te voegen. Alleen in de telefoonapp.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Het volgende alarm van de telefoon (dat in de statusbalk), met aftelling; tik om de Klok-app te openen, + om een alarm toe te voegen. Alleen in de telefoonapp.",
         "Title (empty = Next alarm)": "Titel (leeg = Volgende wekker)",
         "Show the time left": "Resterende tijd tonen"
       },
@@ -14301,7 +14301,7 @@
     "pl": {
       "catalog": {
         "Next alarm": "Następny alarm",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Następny alarm z aplikacji Zegar w telefonie, z odliczaniem; dotknij, aby otworzyć Zegar, +, aby dodać alarm. Tylko w aplikacji na telefonie.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Następny alarm telefonu (ten z paska stanu), z odliczaniem; dotknij, aby otworzyć aplikację Zegar, + aby dodać alarm. Tylko w aplikacji na telefonie.",
         "Title (empty = Next alarm)": "Tytuł (pusty = Następny alarm)",
         "Show the time left": "Pokaż pozostały czas"
       },
@@ -14316,7 +14316,7 @@
     "ru": {
       "catalog": {
         "Next alarm": "Следующий будильник",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Следующий будильник из приложения «Часы» на телефоне, с обратным отсчётом; нажмите, чтобы открыть «Часы», + — чтобы добавить будильник. Только в приложении на телефоне.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Следующий будильник телефона (тот, что в строке состояния), с обратным отсчётом; нажмите, чтобы открыть приложение «Часы», + — чтобы добавить будильник. Только в приложении на телефоне.",
         "Title (empty = Next alarm)": "Заголовок (пусто = Следующий будильник)",
         "Show the time left": "Показывать оставшееся время"
       },
@@ -14331,7 +14331,7 @@
     "el": {
       "catalog": {
         "Next alarm": "Επόμενο ξυπνητήρι",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Το επόμενο ξυπνητήρι από την εφαρμογή Ρολόι του τηλεφώνου, με αντίστροφη μέτρηση· πατήστε για να ανοίξει το Ρολόι, + για να προσθέσετε ξυπνητήρι. Μόνο στην εφαρμογή του τηλεφώνου.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Το επόμενο ξυπνητήρι του τηλεφώνου (αυτό στη γραμμή κατάστασης), με αντίστροφη μέτρηση· πατήστε για να ανοίξει η εφαρμογή Ρολόι, + για προσθήκη ξυπνητηριού. Μόνο στην εφαρμογή τηλεφώνου.",
         "Title (empty = Next alarm)": "Τίτλος (κενό = Επόμενο ξυπνητήρι)",
         "Show the time left": "Εμφάνιση του χρόνου που απομένει"
       },
@@ -14346,7 +14346,7 @@
     "vi": {
       "catalog": {
         "Next alarm": "Báo thức tiếp theo",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Báo thức tiếp theo từ ứng dụng Đồng hồ của điện thoại, kèm đếm ngược; chạm để mở Đồng hồ, + để thêm báo thức. Chỉ trong ứng dụng điện thoại.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Báo thức tiếp theo của điện thoại (báo thức trên thanh trạng thái), kèm đếm ngược; chạm để mở ứng dụng Đồng hồ, + để thêm báo thức. Chỉ trong ứng dụng điện thoại.",
         "Title (empty = Next alarm)": "Tiêu đề (để trống = Báo thức tiếp theo)",
         "Show the time left": "Hiện thời gian còn lại"
       },
@@ -14361,7 +14361,7 @@
     "zh": {
       "catalog": {
         "Next alarm": "下一个闹钟",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "手机“时钟”应用中的下一个闹钟，带倒计时；轻触打开“时钟”，点 + 添加闹钟。仅限手机应用。",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "手机的下一个闹钟（状态栏中显示的那个），带倒计时；点按打开“时钟”应用，+ 添加闹钟。仅限手机应用。",
         "Title (empty = Next alarm)": "标题（留空 = 下一个闹钟）",
         "Show the time left": "显示剩余时间"
       },
@@ -14376,7 +14376,7 @@
     "ja": {
       "catalog": {
         "Next alarm": "次のアラーム",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "スマートフォンの時計アプリの次のアラームをカウントダウン付きで表示。タップで時計アプリを開き、+ でアラームを追加。スマートフォンアプリのみ。",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "スマートフォンの次のアラーム（ステータスバーに表示されるもの）とカウントダウン。タップで時計アプリを開き、+ でアラームを追加します。スマートフォンアプリのみ。",
         "Title (empty = Next alarm)": "タイトル（空 = 次のアラーム）",
         "Show the time left": "残り時間を表示"
       },
@@ -14391,7 +14391,7 @@
     "ko": {
       "catalog": {
         "Next alarm": "다음 알람",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "휴대폰 시계 앱의 다음 알람을 카운트다운과 함께 표시합니다. 탭하면 시계 앱이 열리고, +로 알람을 추가합니다. 휴대폰 앱 전용.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "휴대전화의 다음 알람(상태 표시줄에 보이는 알람)과 남은 시간. 탭하면 시계 앱이 열리고 +로 알람을 추가합니다. 휴대전화 앱 전용.",
         "Title (empty = Next alarm)": "제목 (비워 두면 = 다음 알람)",
         "Show the time left": "남은 시간 표시"
       },
@@ -14406,7 +14406,7 @@
     "id": {
       "catalog": {
         "Next alarm": "Alarm berikutnya",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Alarm berikutnya dari aplikasi Jam di ponsel, dengan hitung mundur; ketuk untuk membuka Jam, + untuk menambah alarm. Hanya di aplikasi ponsel.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Alarm berikutnya di ponsel (yang ada di bilah status), dengan hitung mundur; ketuk untuk membuka aplikasi Jam, + untuk menambah alarm. Hanya di aplikasi ponsel.",
         "Title (empty = Next alarm)": "Judul (kosong = Alarm berikutnya)",
         "Show the time left": "Tampilkan sisa waktu"
       },
@@ -14421,7 +14421,7 @@
     "th": {
       "catalog": {
         "Next alarm": "การปลุกครั้งถัดไป",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "การปลุกครั้งถัดไปจากแอปนาฬิกาของโทรศัพท์ พร้อมนับถอยหลัง แตะเพื่อเปิดนาฬิกา แตะ + เพื่อเพิ่มการปลุก ใช้ได้เฉพาะในแอปโทรศัพท์",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "นาฬิกาปลุกถัดไปของโทรศัพท์ (อันที่แสดงในแถบสถานะ) พร้อมนับถอยหลัง แตะเพื่อเปิดแอปนาฬิกา กด + เพื่อเพิ่มการปลุก ใช้ได้เฉพาะในแอปโทรศัพท์",
         "Title (empty = Next alarm)": "ชื่อ (ว่าง = การปลุกครั้งถัดไป)",
         "Show the time left": "แสดงเวลาที่เหลือ"
       },
@@ -14436,7 +14436,7 @@
     "uk": {
       "catalog": {
         "Next alarm": "Наступний будильник",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Наступний будильник із застосунку «Годинник» на телефоні, зі зворотним відліком; торкніться, щоб відкрити «Годинник», + — щоб додати будильник. Лише в застосунку на телефоні.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Наступний будильник телефона (той, що в рядку стану), зі зворотним відліком; торкніться, щоб відкрити застосунок «Годинник», + — щоб додати будильник. Лише в застосунку на телефоні.",
         "Title (empty = Next alarm)": "Заголовок (порожньо = Наступний будильник)",
         "Show the time left": "Показувати час, що залишився"
       },
@@ -14451,7 +14451,7 @@
     "hi": {
       "catalog": {
         "Next alarm": "अगला अलार्म",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "फ़ोन के घड़ी ऐप का अगला अलार्म, उलटी गिनती के साथ; घड़ी ऐप खोलने के लिए टैप करें, अलार्म जोड़ने के लिए +। केवल फ़ोन ऐप में।",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "फ़ोन का अगला अलार्म (जो स्टेटस बार में दिखता है), उलटी गिनती के साथ; घड़ी ऐप खोलने के लिए टैप करें, अलार्म जोड़ने के लिए +. केवल फ़ोन ऐप में.",
         "Title (empty = Next alarm)": "शीर्षक (खाली = अगला अलार्म)",
         "Show the time left": "बचा हुआ समय दिखाएँ"
       },
@@ -14466,7 +14466,7 @@
     "cs": {
       "catalog": {
         "Next alarm": "Příští budík",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Příští budík z aplikace Hodiny v telefonu s odpočtem; klepnutím otevřete Hodiny, + přidá budík. Pouze v aplikaci telefonu.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "Další budík telefonu (ten ve stavovém řádku) s odpočtem; klepnutím otevřete aplikaci Hodiny, + přidá budík. Jen v aplikaci v telefonu.",
         "Title (empty = Next alarm)": "Název (prázdné = Příští budík)",
         "Show the time left": "Zobrazit zbývající čas"
       },
@@ -14481,7 +14481,7 @@
     "ar": {
       "catalog": {
         "Next alarm": "المنبّه التالي",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "المنبّه التالي من تطبيق الساعة في الهاتف مع عدّ تنازلي؛ اضغط لفتح الساعة، و+ لإضافة منبّه. في تطبيق الهاتف فقط.",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "المنبّه التالي في الهاتف (الظاهر في شريط الحالة) مع عدّ تنازلي؛ انقر لفتح تطبيق الساعة، و+ لإضافة منبّه. في تطبيق الهاتف فقط.",
         "Title (empty = Next alarm)": "العنوان (فارغ = المنبّه التالي)",
         "Show the time left": "إظهار الوقت المتبقي"
       },
@@ -14496,7 +14496,7 @@
     "zh-Hant": {
       "catalog": {
         "Next alarm": "下一個鬧鐘",
-        "The phone's next alarm from its Clock app, with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "手機「時鐘」App 的下一個鬧鐘，附倒數計時；輕觸開啟「時鐘」，按 + 新增鬧鐘。僅限手機 App。",
+        "The phone's next alarm (the one in the status bar), with a countdown; tap to open the Clock app, + to add an alarm. Phone app only.": "手機的下一個鬧鐘（狀態列中顯示的那個），附倒數計時；輕觸開啟「時鐘」App，按 + 新增鬧鐘。僅限手機 App。",
         "Title (empty = Next alarm)": "標題（留空 = 下一個鬧鐘）",
         "Show the time left": "顯示剩餘時間"
       },

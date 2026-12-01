@@ -1,4 +1,4 @@
-import { $, I18n, LOCALE, PREVIEW, alarmWake, bridge, buzz, cfg, chime, fmtDur, fmtHM, fmtTime, h, en, haptic, icon, labelled, pad, r1, rich, store, t, tick, toast, tp } from '../main.js';
+import { $, I18n, LOCALE, PREVIEW, alarmWake, bridge, buzz, cfg, chime, clockPeriod, fmtClock, fmtDur, fmtTime, h, en, haptic, icon, idle, labelled, pad, r1, rich, store, t, tick, toast, tp } from '../main.js';
 import { W } from '../registry.js';
 import { dialEl, lines } from './helpers.js';
 const tr = (...args) => t(...args); // some widgets below name a local `t` (a timer element), which hides the translator
@@ -175,12 +175,16 @@ W.alarm = {
     };
     const onVisible = () => { if (!document.hidden) readAt = 0; };
     document.addEventListener('visibilitychange', onVisible);
+    // AM/PM in the panel's language (like the Clock widget), not always the English one
+    const fmtAt = (d) => fmtClock(d.getHours(), d.getMinutes(), clockPeriod(d));
     return {
       update() {
         const now = Date.now();
+        // nobody sees a paused panel: no reads then, and the first tick back reads at once
+        if (native && idle()) readAt = 0;
         // now < readAt: the phone's clock was set back, which must not hold the next read off for that long
-        if (native && (now - readAt > 15000 || now < readAt)) read();
-        const k = JSON.stringify([native, at, Math.floor(now / 30000), fmtHM(new Date(0))]);
+        else if (native && (now - readAt > 15000 || now < readAt)) read();
+        const k = JSON.stringify([native, at, Math.floor(now / 30000), fmtAt(new Date(0)), LOCALE]);
         if (k === shown) return;
         shown = k;
         box.classList.toggle('none', !native || !at);
@@ -188,7 +192,7 @@ W.alarm = {
         if (!at) { time.textContent = '—'; day.textContent = tp('No alarm set'); left.textContent = tp('Tap to open the Clock app'); return; }
         const d = new Date(at), today = new Date();
         const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
-        time.textContent = fmtHM(d);
+        time.textContent = fmtAt(d);
         day.textContent = d.toDateString() === today.toDateString() ? t('time.today')
           : d.toDateString() === tomorrow.toDateString() ? t('time.tomorrow')
             : d.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'short' });
