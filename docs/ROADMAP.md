@@ -188,8 +188,8 @@ people who proposed or prototyped something are credited in the [changelog](../C
   apart from the Mac bridge, only the apps on the existing allow list ("All apps" doesn't widen it), never sent to the
   agent or logged, kept only in the widget's existing list of 30 with its Clear button. A browser test and strings in
   all 24 languages.
-- **Next alarm widget** ([#1003](https://github.com/ersinkoc/phonebox/issues/1003)): the next Clock alarm
-  (`AlarmManager.nextAlarmClock`) with day and an optional countdown, a tap opens the Clock app's alarms, a **+** its
+- **Next alarm widget** ([#1003](https://github.com/ersinkoc/phonebox/issues/1003)): the phone's next alarm
+  (`AlarmManager.nextAlarmClock`: usually the Clock app's, but any app can set one) with day and an optional countdown, a tap opens the Clock app's alarms, a **+** its
   new-alarm screen. Phone app only ("Only in the phone app" elsewhere), re-read every 15 s and when the panel shows
   again; the alarm never leaves the phone. The one new permission is the normal `SET_ALARM`.
 
