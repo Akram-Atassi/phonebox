@@ -18,6 +18,11 @@
   weather city) and a filter over names and values. The six old section addresses, the landing page and the single
   Save are unchanged, and a save or a language change keeps your place (#967, #996,
   [Pacoaldev](https://github.com/Pacoaldev)).
+- Idle return: a swipe that starts on a Custom HTML widget no longer starts the "Back to Home" countdown on arrival.
+  Its touch stays inside the widget's frame, so the panel never saw it; a page change the panel did not make itself
+  now counts as a touch, and so does a tap inside a Custom HTML widget while its page is on screen (it only restarts
+  the idle timer). Switches by rules, webhooks or the idle return itself still leave the timer alone (#1015, report by
+  [Juyn](https://github.com/Juyn)).
 
 ## 0.10.4 — 2026-11-30
 

@@ -2196,10 +2196,18 @@ export function updateDots() {
 }
 
 export let snapTimer = 0;
+// The page goPage() takes the pager to, for a moment (a smooth scroll lands a little later). Any other page change is a
+// swipe, and counts as a touch for the idle timer (#1015): a swipe that starts on a Custom HTML widget scrolls the pager
+// natively while its pointer and touch events stay inside the widget's frame, so the panel's own listeners never see it.
+let goingTo = null; // { page, until }
+/** A touch inside a Custom HTML widget's frame (#1015), which the panel's own listeners never see. Like the frame's
+ *  phonebox.goto(), it only restarts the idle timer, so a widget's page can do no more with it than it already could. */
+export function noteFrameTouch() { lastTouch = Date.now(); }
 /** The width of one page: the pager's, which a docked side page bar makes narrower than the window. */
 const pageWidth = () => pager.clientWidth || window.innerWidth;
 export function goPage(i, instant = false) {
   i = Math.max(0, Math.min(pages.length - 1, i));
+  goingTo = { page: i, until: Date.now() + 1500 };
   if (curPage >= 0 && i !== curPage && pagePaused) setPagePaused(false, { feedback: false, resume: false });
   if (!instant) { pager.scrollTo({ left: i * pageWidth(), behavior: 'smooth' }); return; }
   // scroll-snap-stop: always would stop a programmatic jump at the next page, so snapping is paused for the jump.
@@ -2490,6 +2498,9 @@ export function onScroll() {
   if (p === curPage) return;
   const prev = curPage;
   curPage = p;
+  const going = goingTo && goingTo.page === p && Date.now() < goingTo.until;
+  goingTo = null;
+  if (!going && prev >= 0) lastTouch = Date.now(); // a swipe (#1015); the panel's own switches leave the idle timer alone
   if (prev >= 0 && pagePaused) setPagePaused(false, { feedback: false, resume: false });
   updateDots();
   flashTitle();
