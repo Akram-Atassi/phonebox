@@ -147,6 +147,7 @@ AddMonitor<DockerMonitor>(builder.Services);
 AddMonitor<ObsMonitor>(builder.Services);
 AddMonitor<DiscordMonitor>(builder.Services);
 AddMonitor<SteamMonitor>(builder.Services);
+AddMonitor<SlackMonitor>(builder.Services);
 AddMonitor<MqttConnection>(builder.Services);
 builder.Services.AddSingleton<SteamLibrary>();
 // covers from the Steam store for the games found outside Steam: asked only while a widget's option is on (checked per request)
@@ -445,6 +446,7 @@ app.MapGet("/api/settings", (HttpRequest req, ConfigStore cfg, HttpResponse res)
     if (req.HttpContext.Connection.LocalPort == Port && !desktopSettingsFetch && settings["steam"] is JsonObject steam) steam.Remove("apiKey");
     // the MQTT password is write-only for everyone, the desktop settings page included: it gets "passwordSet" instead
     MqttConfig.Redact(settings);
+    SlackConfig.Redact(settings); // the Slack token too: "tokenSet" instead
     res.Headers["X-Config-Version"] = cfg.Version.ToString();
     return Results.Text(settings.ToJsonString(ConfigStore.WriteOpts), "application/json; charset=utf-8");
 });
@@ -468,6 +470,9 @@ app.MapPut("/api/settings", async (HttpRequest req, ConfigStore cfg, ControlDeck
         body = JsonSerializer.Serialize(proposed, ConfigStore.WriteOpts);
     // the page never has the MQTT password: a save without one keeps it, an empty one removes it
     if (MqttConfig.KeepPassword(proposed, cfg.Get().Mqtt))
+        body = JsonSerializer.Serialize(proposed, ConfigStore.WriteOpts);
+    // the same for the Slack token
+    if (SlackConfig.KeepToken(proposed, cfg.Get().Slack))
         body = JsonSerializer.Serialize(proposed, ConfigStore.WriteOpts);
     if (proposed?.Steam is { } steam)
     {
@@ -854,6 +859,21 @@ app.MapGet("/api/steam/avatar", async (string id, SteamMonitor steam, Cancellati
     await steam.AvatarAsync(id, ct) is { } img
         ? Results.File(img.Data, img.Type, lastModified: null, entityTag: null, enableRangeProcessing: false) : Results.NotFound());
 
+// Slack unread mentions and direct messages: the cached snapshot only (a phone request never calls Slack). The token
+// stays on the computer; the message text goes out only while an enabled Slack widget has "Show message text" on.
+app.MapGet("/api/slack", (SlackMonitor slack, ConfigStore cfg, HttpResponse res) =>
+{
+    res.Headers.CacheControl = "no-store";
+    var current = cfg.Get();
+    return Results.Json(new { enabled = current.Slack.Enabled, snapshot = slack.Snapshot(SlackMonitor.TextWanted(current)) });
+});
+// The token's scopes outside the manifest, for the settings page's warning: not allowed over the LAN, so never on the phone.
+app.MapGet("/api/slack/scopes", (SlackMonitor slack, HttpResponse res) =>
+{
+    res.Headers.CacheControl = "no-store";
+    return Results.Json(new { extraScopes = slack.ExtraScopes() });
+});
+
 // Steam library from Steam's own files on this computer (no API key, no account): installed games, covers, the game
 // being played. Nothing is read while no Steam library widget is on an enabled page.
 // "others": the games found on this computer outside Steam (OtherGames).
@@ -1070,12 +1090,12 @@ app.MapPost(ClaudeHook.ContinuedEndpoint, async (HttpRequest req, ApprovalStore 
 app.MapGet("/api/claude/hook", (ConfigStore cfg) =>
 {
     // full paths are fine here: this endpoint answers the settings page on this computer only
-    var targets = ClaudeHook.Targets(cfg.Get().Claude.ExtraCredentialDirs);
+    var targets = ClaudeHook.AllTargets(cfg.Get().Claude);
     // installed while any file has it, so Remove stays reachable when another file couldn't be written
     return Results.Json(new { installed = targets.Any(t => t.Installed), path = ClaudeHook.SettingsPath, paths = targets });
 });
-app.MapPost("/api/claude/hook", (ConfigStore cfg) => ClaudeHook.Configure(true, Port, cfg.Get().Claude.TimeoutSec, cfg.Get().Claude.ExtraCredentialDirs) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
-app.MapDelete("/api/claude/hook", (ConfigStore cfg) => ClaudeHook.Configure(false, Port, cfg.Get().Claude.TimeoutSec, cfg.Get().Claude.ExtraCredentialDirs) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
+app.MapPost("/api/claude/hook", (ConfigStore cfg) => ClaudeHook.ConfigureAll(true, Port, cfg.Get().Claude) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
+app.MapDelete("/api/claude/hook", (ConfigStore cfg) => ClaudeHook.ConfigureAll(false, Port, cfg.Get().Claude) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
 
 // The recent messages and steps of one running Claude Code session, for the phone's session details. Off until the user
 // turns on Settings › Claude Code › "Show the conversation on the phone"; only a session the monitor currently sees.
@@ -1133,6 +1153,31 @@ app.MapPost(WorkBuddyHook.Endpoint, async (HttpRequest req, ConfigStore cfg, App
 app.MapGet("/api/workbuddy/hook", () => Results.Json(new { installed = WorkBuddyHook.Installed(), path = WorkBuddyHook.SettingsPath }));
 app.MapPost("/api/workbuddy/hook", (ConfigStore cfg) => WorkBuddyHook.Configure(true, Port, cfg.Get().WorkBuddy.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
 app.MapDelete("/api/workbuddy/hook", (ConfigStore cfg) => WorkBuddyHook.Configure(false, Port, cfg.Get().WorkBuddy.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
+
+// Pi and Gentle Shell approve through a Pi extension PhoneBox writes into the agent's extensions folder: a tool call
+// that changes something waits for the phone, and only a Deny blocks it (no phone, no answer or PhoneBox closed leaves
+// the call alone, so the extension can stop a tool but never run one).
+app.MapPost(PiHook.Endpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions) =>
+{
+    JsonElement input;
+    try { using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted); input = doc.RootElement.Clone(); }
+    catch (JsonException) { return Results.Text(""); }
+    var output = await PiHook.HandleAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted);
+    return output is null ? Results.Text("") : Results.Json(output);
+});
+// installed while any agent folder has the file, so Remove stays reachable when one of them couldn't be written
+app.MapGet("/api/pi/hook", () =>
+{
+    var targets = PiHook.Targets();
+    return Results.Json(new
+    {
+        installed = targets.Any(t => t.Installed),
+        path = (targets.FirstOrDefault(t => t.Installed) ?? targets[0]).Path,
+        paths = targets,
+    });
+});
+app.MapPost("/api/pi/hook", (ConfigStore cfg) => PiHook.ConfigureAll(true, Port, cfg.Get().Claude.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
+app.MapDelete("/api/pi/hook", (ConfigStore cfg) => PiHook.ConfigureAll(false, Port, cfg.Get().Claude.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
 
 // Permission prompts waiting for the phone (posted by an AI coding agent hook).
 // now is this agent's clock in epoch ms: the phone's countdown and lock check compare the

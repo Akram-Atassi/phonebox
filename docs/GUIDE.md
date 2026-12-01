@@ -354,13 +354,32 @@ Double-click the tray icon on Windows (or open <http://127.0.0.1:8765>):
 
 <p align="center"><img src="screenshots/settings-editor.png" width="900" alt="The layout editor"></p>
 
+The index on the left lists every setting once, grouped into **Layout**, **Widgets & data**, **Connections**, **Device**,
+**AI agents** and **System**. Opening one shows only that setting, under its area and name, so the list stays on screen
+instead of one page of every card in the section. **Filter settings** narrows the list by name and by the values it shows,
+so typing `off` keeps every entry that says Off. An entry with one value to report states it on the right while it is
+closed, so you can see what is on and what was never set without opening anything. **All sections** at the bottom of the
+list still opens Webhooks, the whole General section and Advanced; a link such as
+`http://127.0.0.1:8765/settings/#s/device/night` opens one setting directly, and `#general` keeps working as before.
+Save stays one action for every change made anywhere on the page.
+
 - **Pages**: add pages from templates, reorder, show/hide, export and import them as files, choose how long each page
   may stay before the panel goes home; arrange widgets on a phone-sized canvas (drag to move, drag
   the corner to resize) and set their options. The widget palette is grouped by category and searchable.
   **Landscape** and **Upright** switch the canvas between the two ways the phone can be held. Upright, a page is
   packed automatically from its landscape layout, as the panel does it; move or resize a widget there and the page
-  gets an upright layout of its own (6 × 12), which a phone or tablet held upright uses as it is. Widgets left off
-  it are listed under the canvas, and **Back to automatic** drops it.
+  gets an upright layout of its own (6 × 12), which a phone or tablet held upright uses as it is. In a custom
+  layout, adding or duplicating a widget gives it an upright position when there is room. The widget is also
+  added to landscape, including when editing upright. **Leave off landscape** and **Leave off upright** hide a
+  widget on that screen. Use the list below the canvas to put it back. **Remove**
+  deletes the widget from both layouts. A widget placed on both shares its options, appearance,
+  and shortcut references. **Back to automatic** replaces a custom upright arrangement.
+  **Clear** and **Replace with template** apply to both layouts.
+  Leaving the last widget off the custom upright layout returns the page to automatic packing. When creating a custom layout,
+  widgets that do not fit are listed below the canvas and remain available to place by hand.
+  **General → Display → Orientation** controls whether the phone stays in landscape or portrait, or switches layouts as
+  its display rotates. Each phone follows its own screen, keeping the current page when it rotates.
+  Older PhoneBox apps ignore the new visibility setting and can show an orientation-only widget on both screens.
   **Live preview** swaps the canvas for the real panel with your unsaved changes and live data.
 - **Rules**: automations, see [Rules](#rules).
 - **Shortcuts**: add, edit, reorder and test keys (label, emoji, colour). A key runs a program, presses a key
@@ -574,6 +593,26 @@ hook* also write the `settings.json` of each of those folders that exists, with 
 those files under the button before you press it, and a folder that doesn't exist is skipped, never created. Remove
 the hook before you delete an account: *Remove hook* only reaches the folders still in the list.
 
+Claude Code inside WSL reads its hooks from the distro's own `~/.claude/settings.json`. With **Also watch Claude Code in
+WSL** on, *Install hook* writes the same hooks there too (with `curl` instead of `curl.exe`), in each running distro
+where Claude Code has been used (its home has a `~/.claude` folder); the settings list those files under the button
+before you press it. PhoneBox remembers the distros it installed to, so *Remove hook* still takes the hooks off there
+after WSL watching is turned off (once the distro runs: a stopped distro is never started for it). With WSL watching
+off and no hook installed in a distro, the settings page does not look into WSL at all. The hooks reach the agent on
+`127.0.0.1`, which works when WSL shares the loopback with Windows (`networkingMode=mirrored` in `.wslconfig`);
+otherwise they fail and Claude Code asks in the terminal as usual (the settings say so under the button); `curl`
+must be installed in the distro. Start the distro before you press *Install hook*. If the hook is already installed
+on Windows when you turn WSL watching on, the button shows *Remove hook*: press it, then *Install hook*, so the
+distro gets the hooks too.
+
+Writing into a distro goes through `\\wsl.localhost`, which leaves a replaced file readable by every user in the
+distro, so PhoneBox sets `settings.json` and its `.phonebox.bak` back to `600` right after, with `chmod` run in the
+distro through `wsl.exe`. If that fails, the distro stays listed with the hook and *Remove hook* tries again. A
+`settings.json` that is a symlink (dotfiles managed with stow or home-manager) can't be followed from Windows:
+PhoneBox leaves it, and the file it points to, alone and says so, and the hooks then have to be added inside the
+distro. *Remove hook* rewrites only a file that has PhoneBox's hooks; any other file, an empty one too, stays exactly
+as it is.
+
 WorkBuddy has its own controls under **Settings › General › AI coding agent permission prompts**.
 Turn on **Ask on the phone** in the WorkBuddy section. Enable **Allow WorkBuddy approvals on the phone**
 in an AI sessions widget on an enabled page. Save the settings, then click **Install hook** in the WorkBuddy
@@ -586,6 +625,24 @@ If the phone does not answer, WorkBuddy keeps its own approval flow.
 
 **Show WorkBuddy sessions** is a separate switch. It reads the live process status files under `~/.workbuddy/sessions`
 and displays the workspace name and activity. No chat titles or conversation text are read from those files.
+
+Pi and Gentle Shell ask through a Pi extension, not another session source: they share one session format and one
+reader, so a machine with both shows one entry each, and the approval options sit in the same permission-prompt card
+under **Pi**. Press *Install hook* and PhoneBox writes `phonebox-approvals.ts` into the extensions folder of each
+agent folder that exists — `~/.pi/agent/extensions` (or `PI_CODING_AGENT_DIR/extensions`) and
+`~/.gentle-shell/agent/extensions` — and *Remove hook* deletes it. A folder that is not there is never created. When
+`PI_CODING_AGENT_DIR` points at Gentle Shell's own folder there is one folder only: it is listed once, as Gentle
+Shell's, and its prompts settle by Gentle Shell's switch. With neither folder on this computer, *Install hook* reports
+an error naming both folders instead of claiming success; *Remove hook* needs no folder and simply has nothing to
+delete. Every `bash` call reaches the phone, a read-only command such as `pwd` included, and so does every file `write`
+and every `edit`; reading and the rest run without asking. The card shows the tool and the command or file, with
+**Allow** and **Deny**. Deny blocks the call and tells Pi why. Everything else — Allow, no
+phone, no answer before the card's time runs out, or PhoneBox not running — leaves the call alone, so an unreachable
+phone can never wedge the agent. Turn on **Ask on the phone for Pi** and **Ask on the phone for Gentle Shell** separately:
+each switch only decides whether that agent's prompts are offered to the phone. Restart the agent, or run `/reload` in
+Pi, after installing. The card waits for Claude's answer time as it is now, but never longer than it was when the
+extension was installed: to wait longer, save the new time, press *Remove hook* and then *Install hook*, and restart
+the agent or run `/reload` again.
 
 Cursor has no permission-prompt hook; its `beforeShellExecution` and `beforeMCPExecution` hooks run before **every**
 shell command and MCP tool call of the agent, also the ones Cursor would run by itself. So Cursor prompts are off until

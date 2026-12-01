@@ -54,8 +54,8 @@ W.clock = {
 
 W.weather = {
   needs: ['weather'],
-  create(box) {
-    const wx = wxBlock();
+  create(box, { o }) {
+    const wx = wxBlock({ humidity: o.humidity === true });
     box.append(wx);
     return { update: () => wx.update() };
   },
@@ -109,8 +109,9 @@ W.forecast = {
 
 W.media = {
   needs: ['state', 'fast', 'media'], // 'media': the agent reads the players every second while this is on screen
-  create(box) {
+  create(box, { o }) {
     box.innerHTML = mediaHtml();
+    box.classList.toggle('media-centered', o.align === 'center');
     const q = (s) => box.querySelector(s);
     const img = q('.art'), vol = q('.volr');
     const sourceIcon = q('.m-source-icon');
@@ -168,7 +169,9 @@ W.media = {
     const endScrub = (commit) => {
       clearTimeout(seekTimer);
       if (!scrub) return;
-      const { ms, key } = scrub;
+      const { key } = scrub;
+      // whole milliseconds: the agent refuses a fraction, and a time counted on from the playing song has one
+      const ms = Math.round(scrub.ms);
       scrub = null;
       bar.classList.remove('scrubbing');
       if (!commit || !canScrub() || key !== trackKey()) return; // checked again: the song may have changed since it was held

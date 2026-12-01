@@ -10,10 +10,36 @@ people who proposed or prototyped something are credited in the [changelog](../C
   do what the panel needs ([#41](https://github.com/ersinkoc/phonebox/issues/41); reference
   [#43](https://github.com/ersinkoc/phonebox/pull/43); old iPads in [#222](https://github.com/ersinkoc/phonebox/issues/222)).
 - **Plugin system:** community widgets ([#40](https://github.com/ersinkoc/phonebox/issues/40); reference
-  [#46](https://github.com/ersinkoc/phonebox/pull/46)).
+  [#46](https://github.com/ersinkoc/phonebox/pull/46)). The first stage is declarative, with no `exec` or `http`; data
+  from a script the plugin ships ([#974](https://github.com/ersinkoc/phonebox/issues/974)) is judged after it ships.
+
+- **Choosing the phone, made clearer** ([#951](https://github.com/ersinkoc/phonebox/issues/951)): device names next to
+  the serials in **Phone to use** and **Ignored USB devices** (the name set on the phone, else its model), one entry
+  for a phone that adb lists twice (its address and its mDNS name), the app version per phone in the Phones card, a
+  warning when **Phone to use** names a phone that is not there, and a decision on whether app updates should reach
+  the other phones that have the app, not only the chosen one.
+
+- **Pairing without a camera** ([#988](https://github.com/ersinkoc/phonebox/issues/988)): the existing "Copy the
+  pairing link" documented in SETUP.md with a "send it only to your own device" note; in the app, "Paste a pairing
+  link" (clipboard read on tap, only a complete link, the same confirmation with the check code). No short typed code:
+  it can't carry the certificate fingerprint.
+- **Follow the computer lock, sleep and resume on Windows** ([#997](https://github.com/ersinkoc/phonebox/issues/997)):
+  the macOS lock option on Windows too, off by default, over adb on the phone chosen in **Phone to use** only: lock
+  sleeps it, unlock wakes it and brings the panel forward; suspend sends one best-effort sleep key, and resume wakes
+  again a phone the agent put to sleep itself (after unlock when the lock option is on). Never past a secure lock
+  screen. Shutdown stays with Standby `data`: no process starts once the session is ending (#179). Over Wi-Fi, with
+  Standby on, a locked session makes the panel drop its screen hold until unlock.
+- **Notifications: unread count** ([#991](https://github.com/ersinkoc/phonebox/issues/991)): one "last seen" time stored
+  with the notes on the phone; a count in the widget title and a dot on unread notes, read after about 3 s on the open
+  page (screen on, no night screen) or a tap; notes stored before the update count as read. A widget option, off by
+  default, adds a dot on the page's dot / page-bar entry and a count beside the night clock for unread `warn` / `error`
+  notes. Panel only.
 
 ## Contributions in progress
 
+- **Now Playing without a length** ([#932](https://github.com/ersinkoc/phonebox/issues/932)): no "0:00 / 0:00" when a
+  player reports no length (Firefox's MPRIS player); on Linux, among the playing players, one with a length is
+  preferred after the rule that keeps the shown player.
 - **Several Claude Code accounts** ([#538](https://github.com/ersinkoc/phonebox/issues/538)): an opt-in list of extra
   Claude Code folders (`claude.extraCredentialDirs`, `{ label, dir }`), each with its own quota card as
   `claude@<label>`, read-only tokens and no fallback to another account. In three pull requests: the setting and the
@@ -31,9 +57,6 @@ people who proposed or prototyped something are credited in the [changelog](../C
 - **T3 Code threads in the AI sessions widget** ([#819](https://github.com/ersinkoc/phonebox/issues/819)): read-only
   and off by default, through the `t3` command T3 Code installs (run from its install path, a time limit, about every
   15 s and only while a T3 Code server runs and a sessions widget is shown); titles only with a second switch.
-- **Claude Code `Stop` hook for WSL sessions** ([#824](https://github.com/ersinkoc/phonebox/issues/824)): the
-  reply card for a finished turn shipped for local sessions ([#830](https://github.com/ersinkoc/phonebox/pull/830));
-  installing the hook for sessions under WSL comes in a separate pull request.
 - **Claude logo as text on every phone** ([#887](https://github.com/ersinkoc/phonebox/issues/887)): `✳` followed by
   U+FE0E (text presentation) in the AI quota card and the AI sessions list, so Samsung's emoji font doesn't draw it as
   a green emoji and the logo keeps its orange; the other provider glyphs checked the same way.
@@ -45,10 +68,10 @@ people who proposed or prototyped something are credited in the [changelog](../C
   output Listen to PC audio captures, so a virtual cable can feed only the phone (PR
   [#884](https://github.com/ersinkoc/phonebox/pull/884)). Playing on while another page is shown (its own option)
   and a lighter audio transport are judged after that step.
-- **Slack mentions and direct messages** (PR [#901](https://github.com/ersinkoc/phonebox/pull/901)): a read-only widget
-  through the user's own Slack app and token, which stays on the computer; off by default. Message text only with a
-  widget option, off by default and enforced by the agent; links as their host only. In three pull requests: the
-  list, then the toast option, then a refresh button.
+- **Slack: toast and refresh** ([#949](https://github.com/ersinkoc/phonebox/issues/949)): the read-only list shipped in
+  [#901](https://github.com/ersinkoc/phonebox/pull/901); an optional toast for new items (sender and conversation only,
+  never the text) in [#954](https://github.com/ersinkoc/phonebox/pull/954), then a refresh button in
+  [#955](https://github.com/ersinkoc/phonebox/pull/955).
 - **Minimum size for Custom HTML widgets** ([#916](https://github.com/ersinkoc/phonebox/issues/916)): "Minimum width"
   and "Minimum height" options (grid cells, default the type's 1×1) that the layout editor and the config
   normalization use like a built-in widget's own minimum.
@@ -135,16 +158,62 @@ people who proposed or prototyped something are credited in the [changelog](../C
   trigger when a WorkBuddy chat fails or finishes (a fresh pull request from current `main`, after
   [#703](https://github.com/ersinkoc/phonebox/pull/703)).
 
+- **Popup pages** ([#941](https://github.com/ersinkoc/phonebox/issues/941), with
+  [#942](https://github.com/ersinkoc/phonebox/issues/942)): a page shown over the current one, opened by a tap on a
+  widget (a per-widget option, off by default, only on widgets without a tap action) or by a rule's existing `goto`
+  with *While active*; out of the dots, the page bar and the overview. Layout only: nothing new is sent to the agent.
+- **Rules: more conditions** ([#943](https://github.com/ersinkoc/phonebox/issues/943)): `not`, all / any of several
+  conditions and a hold after the condition ends, then new conditions one by one (window and media title matched on
+  the computer only and never sent to the phone, the phone's battery from the app's own report, Discord voice state
+  while connected). No "open an app" action: the `shortcut` action covers it.
+- **Rules: screen off while the computer is idle** ([#944](https://github.com/ersinkoc/phonebox/issues/944)): an
+  option on the `night` action, off by default, over adb on the phone chosen in **Phone to use** only; it wakes only a
+  phone it put to sleep itself and never touches a secure lock screen.
+- **Now Playing: skip buttons** ([#945](https://github.com/ersinkoc/phonebox/issues/945)): −30 / −10 / +10 / +30
+  through the existing seek, an option off by default, after
+  [#939](https://github.com/ersinkoc/phonebox/pull/939).
+- **Discord: per-person volume and voice settings** ([#946](https://github.com/ersinkoc/phonebox/issues/946)): behind
+  the widget's Control option, only ids the agent read itself, read only while shown; builds on the soundboard
+  ([#930](https://github.com/ersinkoc/phonebox/pull/930)).
+- **All apps on Windows, favourites and a screen to open on** ([#947](https://github.com/ersinkoc/phonebox/issues/947)):
+  three pull requests: All apps on Windows (opened by the agent's own id), a star that edits the widget's `pinned`
+  list, then a per-widget option to move the started app's window to a chosen screen.
+- **Automatic page rotation** ([#971](https://github.com/ersinkoc/phonebox/issues/971), PR
+  [#972](https://github.com/ersinkoc/phonebox/pull/972)): off by default, every 5–3600 s through a chosen set of each
+  phone's own pages; quiet steps (no countdown, vibration or wake), skipped while touched, paused, on the night screen
+  or while a rule holds a page.
+
 ## Open for a contributor
 
 Agreed in principle, not being built in-house. Say so on the issue before starting.
 
+- **A larger pixel shift for OLED** ([#986](https://github.com/ersinkoc/phonebox/issues/986)): a "Pixel shift distance"
+  of 2 px (default), 4 px or 8 px, the same 2-minute loop scaled to it, never past the page margins; the LCD option of
+  #642 uses the same distance. A browser test and strings in all 24 languages.
+
+- **Pages with the mouse wheel** ([#966](https://github.com/ersinkoc/phonebox/issues/966)): a wheel step over the panel
+  turns one page like the arrow keys (one per gesture, about 300 ms of quiet before the next); never over a widget that
+  scrolls or uses the wheel itself, not even at the end of its scroll. Panel only, with a browser test.
+- **Website status** ([#979](https://github.com/ersinkoc/phonebox/issues/979)): HTTP checks of URLs set on the computer
+  (names and results to the phone, never the URLs), only while a widget or rule uses them, at least 30 s apart,
+  certificates validated (a pinned fingerprint for self-signed sites), and a "website is down" rule condition. Uptime
+  Kuma users can use its webhook into `/api/push` instead.
+- **Task board: Trello cards** ([#980](https://github.com/ersinkoc/phonebox/issues/980)): a read-only widget of the cards
+  assigned to me by due date, with the key and token kept on the computer, read only while shown or used by a rule;
+  titles, dates, labels and board/list names only. Opening a card on the PC is an option (by id); there's also an
+  "overdue / due today" rule condition. Jira or Linear only as separate issues.
+- **Mail: unread counts** ([#981](https://github.com/ersinkoc/phonebox/issues/981)): IMAP accounts set on the computer
+  (password write-only, TLS validated), folders opened read-only and nothing marked read, counts only; then latest
+  senders and subjects behind a widget option, off by default and never logged; an "unread mail from…" rule matched on
+  the computer. Read only while shown or used by a rule. OAuth providers later, if asked.
+- **Rules: a calendar event starts in N minutes** ([#982](https://github.com/ersinkoc/phonebox/issues/982)): a condition
+  next to "a calendar event is on", from N minutes before an event (optionally matched by title) until it starts,
+  all-day events excluded; with `notify`, a meeting reminder from the calendars already set up. No `/api/remind`: a
+  scheduler calling `/api/notify` covers one-off reminders.
+
 - **Claude Code subagents in AI sessions** ([#928](https://github.com/ersinkoc/phonebox/issues/928)): under their
   session, from the subagent transcripts Claude Code writes next to it: type, elapsed time and state (running, just
   finished, or unknown after a long time); the task description only while session titles are shown. A widget option.
-- **Spotify setup that shows what it needs** ([#914](https://github.com/ersinkoc/phonebox/issues/914)): the redirect
-  address shown from the start with a Copy button, Connect's result next to its button with the section kept open, and
-  a status that reads "Not connected yet" in Settings.
 - **The audio spectrum for Custom HTML widgets** ([#917](https://github.com/ersinkoc/phonebox/issues/917)): band levels
   only, about 15 a second, through `window.phonebox`, for a widget with "Receive the audio spectrum" on (off by
   default); it counts toward the capture like Spectrum bars, only while on screen.
@@ -202,6 +271,12 @@ Agreed in principle, not being built in-house. Say so on the issue before starti
 
 ## Waiting on someone else
 
+- **Windows notifications on the phone** ([#975](https://github.com/ersinkoc/phonebox/issues/975)): the reverse of the
+  phone bridge. Toasts from apps on an allow-list (empty by default, off by default) go to the paired phones like
+  `/api/notify`, in memory only, never logged and not stored on the phone. Windows grants the notification listener to
+  packaged apps, so this likely needs the agent signed (#56) and a package with external location; a prototype comes
+  first.
+
 - **Signed Windows agent** ([#56](https://github.com/ersinkoc/phonebox/issues/56),
   [#69](https://github.com/ersinkoc/phonebox/issues/69)): SignPath Foundation approved the project and the release
   pipeline already signs `PhoneBoxAgent.exe`. The release certificate, which SignPath Foundation issues in its own
@@ -210,10 +285,14 @@ Agreed in principle, not being built in-house. Say so on the issue before starti
   ([#215](https://github.com/ersinkoc/phonebox/issues/215)): needs a documented Antigravity hook that waits for an
   answer, like the one Claude Code has. A permission gate built on undocumented internals could approve the wrong
   thing after an Antigravity update.
-- **Power standby on Android 8+** ([#30](https://github.com/ersinkoc/phonebox/issues/30)): continued from
-  [#32](https://github.com/ersinkoc/phonebox/pull/32) in the draft [#430](https://github.com/ersinkoc/phonebox/pull/430).
 
 ## Waiting on a report
+
+- **Where Claude Code 2.1.x keeps a claude.ai sign-in on macOS** ([#994](https://github.com/ersinkoc/phonebox/issues/994)):
+  the plain Keychain item had no `claudeAiOauth` (the card now says so instead of disappearing). Its top-level key
+  names, the `Claude Code-credentials…` service names, `CLAUDE_CONFIG_DIR` / `CLAUDE_SECURESTORAGE_CONFIG_DIR`, and
+  whether Claude Desktop's Code tab runs tell whether it is a suffixed item (then a Keychain read for the matching
+  folder under Other accounts, with a PRIVACY.md change) or Desktop's rewrite (nothing for PhoneBox to read).
 
 - **Screen blackouts with an NVIDIA card while the agent runs** ([#902](https://github.com/ersinkoc/phonebox/issues/902),
   [#924](https://github.com/ersinkoc/phonebox/issues/924), after [#716](https://github.com/ersinkoc/phonebox/issues/716)): rarer with nvidia-smi off, gone with the agent closed.
@@ -230,10 +309,6 @@ Agreed in principle, not being built in-house. Say so on the issue before starti
   needed to tell whether the new filter for disconnected Bluetooth devices hides it.
 - **Intel GPU load on Linux** ([#224](https://github.com/ersinkoc/phonebox/issues/224)): in 0.9.20, to be confirmed
   on real hardware.
-- **Network widget several times too high** ([#169](https://github.com/ersinkoc/phonebox/issues/169): about 4x on a
-  Realtek USB 2.5GbE adapter; [#636](https://github.com/ersinkoc/phonebox/issues/636): about 6x on Windows Ethernet):
-  the rate is bytes per second and shown as MB/s correctly, so the likely cause is the same traffic counted on more
-  than one adapter. Which adapters Settings › General › Ping counts is needed to confirm it.
 - **Claude Code prompts not reaching the phone** ([#497](https://github.com/ersinkoc/phonebox/issues/497)): the hook
   gets an empty answer in a few milliseconds while the panel looks connected. Since 0.9.30 `agent.log` says why a
   prompt was left to the computer; that line, the `live stream opened (…)` lines, and whether two `PhoneBoxAgent.exe`

@@ -2,6 +2,101 @@
 
 ## Unreleased
 
+- Home Assistant dashboard: an open dashboard no longer loads again every few minutes, nor when the phone turns upright
+  or back. With a `.local` address the agent asked Windows for any address of the name, which often answered with its
+  IPv6 addresses alone; the IPv4 address to try then came and went, and each change built the panel's pages again. The
+  agent now asks for IPv4 and keeps the address it found when a lookup finds none (for six hours at most), and the widget reads the addresses to
+  try without the pages being built again. When the pages are built again anyway (turning the phone, another page or
+  language), the open dashboard moves to the matching widget on the new pages instead of loading and signing in again (with none there, it is closed); a WebView older than
+  Chromium 133 loads it again, as before (#965, [dancho12](https://github.com/dancho12)).
+- macOS, AI quotas: the Claude card no longer disappears when Claude Code's Keychain item holds no claude.ai sign-in
+  (only MCP sign-ins, say); it says so, and `agent.log` names once what the item holds, by its top-level key names
+  and never a value. The token is still only read, never refreshed (#994, report by
+  [lucahenke](https://github.com/lucahenke)).
+- Settings: a grouped index of every setting beside one open setting, at `#s/<area>/<setting>` (Back and bookmarks
+  work), each closed entry showing its state (secrets never, only "On" / "Off" or an allowed value such as the
+  weather city) and a filter over names and values. The six old section addresses, the landing page and the single
+  Save are unchanged, and a save or a language change keeps your place (#967, #996,
+  [Pacoaldev](https://github.com/Pacoaldev)).
+
+## 0.10.4 — 2026-11-30
+
+- Weather: a **Show humidity** option (off by default) adds the relative humidity after the feels-like temperature,
+  from the same Open-Meteo request, so nothing new leaves the phone; a forecast without the value shows nothing
+  (#977, request by [Varucard](https://github.com/Varucard)).
+- Windows: the network meters no longer count the same traffic four to six times. Since .NET 9, the adapter list
+  also holds the filter layers Windows stacks on an adapter (WFP, QoS Packet Scheduler, Npcap) and the hidden WAN
+  Miniports; they look like connected Ethernet and a filter layer carries its adapter's own counters. The agent now
+  asks Windows which rows are filter interfaces and never counts them, leaves rows that are neither hardware nor
+  have a connector out of the automatic choice, and drops the filter rows from the list in Settings › General › Ping
+  (#968, #169, #636, reports by [gaoshuo19980828](https://github.com/gaoshuo19980828) and others).
+- Claude Code in WSL: with **Also watch Claude Code in WSL** on, *Install hook* also writes PhoneBox's hooks into the
+  running distros' `~/.claude/settings.json` (only where `~/.claude` exists; a stopped distro is never started), so
+  permission cards, withdrawing a card answered in the terminal and **Reply from the phone** work there too. The
+  hook reaches the agent on `127.0.0.1`, which needs WSL's mirrored networking; *Remove hook* takes them out again
+  (a stopped distro is not started for it: its hook stays recorded and Remove says so, until the distro runs and
+  Remove is pressed again), and a symlinked file is never written through (#876, #824,
+  [jonathandbdb](https://github.com/jonathandbdb)).
+- Control Deck: the power buttons no longer overlap in a narrow widget; the grid scrolls, and a vertical drag that
+  starts on Sleep or Shut down scrolls it instead of holding the button (#940, [IzhanGV](https://github.com/IzhanGV)).
+- Listen to PC audio on Windows: **Settings › Control Deck › Output to listen to** chooses which output is captured
+  (the default unless one is picked), so a virtual cable can feed only the phone. A chosen output that is not
+  connected answers "unavailable" instead of falling back to the default, and a change of output ends the stream
+  (#884, part of #879, [jassu-Workspace](https://github.com/jassu-Workspace)).
+- **Slack** widget: unread mentions and direct messages through your own Slack app and user token, which stays on
+  the computer (write-only in Settings, never sent to the phone). Read-only and off by default; message text only with
+  the widget's **Show message text** option, enforced by the agent, and dropped on the phone and the agent once the
+  list is over an hour old; links show as their host only. Settings warns about scopes beyond the ones needed
+  (#901, #949, [Captain-Sangam](https://github.com/Captain-Sangam)).
+- Now Playing: an **Align** option, as the Clock has. **Center** puts the cover with the track, a shorter progress
+  bar, and the buttons with a shorter volume row in the middle of the card. **Start** (the default) keeps today's
+  layout (#987, #989, [chareca](https://github.com/chareca)).
+
+## 0.10.3 — 2026-11-30
+
+- Settings: **Connect Spotify** no longer looks like it does nothing. Saving rebuilt the section, which closed the
+  Spotify part and put the sign-in link at the top of the Control Deck card, out of view; now the part stays open and
+  the link appears under its buttons. The redirect address is shown from the start, with click to copy, since
+  Spotify asks for it when the app is created, and **Check Spotify connection** says "Not connected" instead of
+  sending you to the desktop settings you are already in (#914, #933, reports by [Ruu-D](https://github.com/Ruu-D)
+  and [herbet1020](https://github.com/herbet1020)).
+- Phone app updates: an update now only replaces the app on a phone that has it. A phone on adb without the app,
+  such as a second phone or an Android TV with network debugging on, was given a first install when it was the one
+  chosen in **Phone to use**; now it is skipped, the log names each phone the update skips and why, and the
+  update says so when no phone with the app is connected. **Install the phone app** stays the only way to install it
+  (#951, report by [harafuhub](https://github.com/harafuhub)).
+- Now Playing: seeking with the arrow keys or Page Up / Page Down while a song plays works again. The panel sent a
+  position with a fraction, which the agent refused, so the song stayed where it was; every seek from the bar is now
+  sent in whole milliseconds (#939, [IzhanGV](https://github.com/IzhanGV)).
+- Panel: swiping past the last page to the first one (or back from the first to the last) no longer cuts straight
+  to it: the page slides out and the other one slides in, in the swipe's direction, as a page turn does. With reduced
+  motion it stays a plain jump (#956, report by [Lincoln-Murray](https://github.com/Lincoln-Murray)).
+- Pages: a widget can be on one screen only. In a page's custom upright layout, **Leave off landscape** and **Leave
+  off upright** hide a widget on that screen and the list below the canvas puts it back; a widget on both keeps one
+  set of options. The page stays open when the phone rotates. Older phone apps show a widget left off landscape on
+  both screens, and a widget left off upright only on landscape (#897, #905, [OtosanX](https://github.com/OtosanX)).
+- **Pi and Gentle Shell permission prompts** (Settings › General › AI coding agent permission prompts › Pi, off by
+  default): every `bash`, `write` and `edit` call of the agent — a read-only command like `pwd` included — now waits
+  for **Allow** or **Deny** on the phone, like the other coding agents. *Install hook* writes a small Pi extension
+  into Pi's and Gentle Shell's extensions folders (`~/.pi/agent/extensions` and
+  `~/.gentle-shell/agent/extensions`) and *Remove hook* deletes it; a folder that is not there is never created, and
+  with neither folder present *Install hook* reports an error naming both instead of claiming success. With no phone,
+  no answer before the card's seconds run out, or PhoneBox closed, the call goes ahead as usual, so an unreachable
+  phone can never wedge the agent, and reading or any other tool is never sent. Each agent has its own switch and its
+  own label on the card (#904, [Pacoaldev](https://github.com/Pacoaldev)).
+- **Shortcuts grid**: a key whose custom icon image was uploaded now shows that picture in Settings › Shortcuts, as
+  the phone's key already did, instead of keeping its emoji; the grid asks only for an uploaded picture, so a
+  program's own icon never stands in for the emoji, and only for the keys that have one, so no request is answered
+  with a 404 on every load, save, Revert or Apply JSON. A picture the browser cannot decode (a damaged file, an SVG it
+  refuses) leaves the emoji on the card instead of the broken-image glyph, and is not asked for again (#921, [Pacoaldev](https://github.com/Pacoaldev)).
+- Linux, Device batteries: a mouse or keyboard on a Logitech receiver no longer shows as "This laptop". UPower's
+  device type now decides the kind before the `battery_` name does, a battery that supplies no power is a peripheral,
+  a phone gets the phone icon, and UPower's `computer` kind is "other" (#936, [0xTankBuilds](https://github.com/0xTankBuilds)).
+- Phone app install and update: only for the Android user on the phone's screen. Without that, Android installed the
+  app for every user and profile, so it also appeared in Samsung's Dual Messenger and Secure Folder; an app that is
+  only in such a profile is now left alone by updates, and the log says so (#960, report by
+  [harafuhub](https://github.com/harafuhub)).
+
 ## 0.10.2 — 2026-11-30
 
 - **Prayer times** widget (Time category): computes the five daily Islamic prayer times offline in the panel with a

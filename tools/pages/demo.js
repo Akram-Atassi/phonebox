@@ -162,6 +162,7 @@
         // like AgentConfig.ToPublic: a page's own upright layout, and each widget's place on it
         upright: p.upright === true ? true : undefined,
         widgets: (p.widgets || []).map((w) => ({ id: w.id, type: w.type, x: w.x, y: w.y, w: w.w, h: w.h, appearance: w.appearance ?? null,
+          landscapeHidden: w.landscapeHidden === true ? true : undefined,
           upright: p.upright === true && w.upright ? { ...w.upright } : undefined, options: options(w) })) })),
       // iconRev / iconUpload: the agent sets them when a shortcut has a picture (and when the user uploaded it). The demo
       // has no uploads and serves no /agent/api/shortcuts/icon, so a config that sets them also needs that image mocked
@@ -532,7 +533,7 @@
     const deckAudio = window.__demoPulse === 'down' ? { available: false, error: 'The sound server did not answer (pactl)', devices: [], sessions: [] }
       : portable ? { ...deck.audio, sessions: [], devices: [{ id: 'default', name: 'System output', direction: 'output',
         default: true, volume: audio.volume, muted: audio.muted, peak: 0, channels: 1, canControl: true }] } : deck.audio;
-    return { ...deck, audio: deckAudio, allowListening: !!controls.allowListening, allowPower: !!controls.allowPower,
+    return { ...deck, platform: window.__demoOs || deck.platform, audio: deckAudio, allowListening: !!controls.allowListening, allowPower: !!controls.allowPower,
       // ControlDeck.Describe / DescribeShortcut: ids, labels and kinds only
       actions: (controls.actions || []).filter((a) => a.enabled !== false).map((a) => ({ id: a.id, name: a.label, kind: a.kind, state: actionState[a.id] ?? (/^(app|project|shortcut|focus)$/.test(a.kind) ? (c.shortcuts.some((x) => x.id === a.target) ? 'Ready' : 'Shortcut is missing') : null),
         available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target) })),
@@ -880,6 +881,21 @@
       ],
       activity: [{ id: '76561198000000001', name: 'Ada', hasAvatar: true, kind: 'playing', game: 'Hades II', at: now() - 180000 }],
     } });
+    // Slack: the agent's last list of unread mentions and direct messages (made up; the agent never sends ids or links),
+    // with the text only while a Slack widget on an enabled page has "Show message text" on, like the agent
+    if (path === '/api/slack') {
+      const text = shownWidgets(await config()).some((w) => w.type === 'slack' && w.options?.text === true);
+      const item = (kind, sender, conversation, ago, said) => ({ kind, sender, conversation, at: now() - ago, text: text ? said : null });
+      return json({ enabled: true, snapshot: {
+        connected: true, error: null, updated: now() - 20000, count: 4, capped: false,
+        items: [
+          item('dm', 'Ada', 'Ada', 120000, 'Can you look at the <build> logs before the 3 pm sync?'),
+          item('mention', 'Linus', '#releases', 900000, '@demo the release notes are ready for review'),
+          item('dm', 'Grace', 'grace, alan, demo', 3600000, 'Lunch on Friday?'),
+          item('mention', 'Alan', '#design', 7200000, '@demo which icon did we pick for the panel?'),
+        ],
+      } });
+    }
     // the Steam library as the agent reads it from Steam's files: made-up games, covers drawn below
     if (path === '/api/steam/library') {
       const c = await config();
@@ -1158,7 +1174,7 @@
       }
       return json(await config(), 200, { 'X-Config-Version': String(cfgVersion()) });
     }
-    if (path === '/api/info') return json({ version: VERSION, os: 'windows', sensors: { lhm: 'connected' }, configPath: 'browser storage (demo)', logPath: '—', adb: 'demo', connected: true, devices: ['DEMO0001'], appMissing: [], usbProblem: null, webviewProblem: null });
+    if (path === '/api/info') return json({ version: VERSION, os: window.__demoOs || 'windows', sensors: { lhm: 'connected' }, configPath: 'browser storage (demo)', logPath: '—', adb: 'demo', connected: true, devices: ['DEMO0001'], appMissing: [], usbProblem: null, webviewProblem: null });
     // Pairing over Wi-Fi: a placeholder pattern instead of real QR codes (the demo has no agent to pair with)
     if (path === '/api/pair/start' && method === 'POST') {
       const box = (label) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29"><rect width="29" height="29" fill="#fff"/>${
@@ -1194,10 +1210,17 @@
       updated: now(),
     });
     if (path === '/api/claude/hook') {
-      // the extra accounts' settings.json files too, so the settings show where Install would write
-      const extra = (await config()).claude?.extraCredentialDirs || [];
+      // the extra accounts' settings.json files too, and with WSL watching on a running distro's, so the settings show
+      // where Install would write
+      const claude = (await config()).claude || {};
+      const extra = claude.extraCredentialDirs || [];
+      // with WSL watching on, a running distro's file and one in a distro that is stopped (installed to before)
+      const wsl = claude.watchWsl ? [
+        { label: 'WSL', path: '\\\\wsl.localhost\\Ubuntu\\home\\demo\\.claude\\settings.json', exists: true, installed: false, wsl: true, running: true },
+        { label: 'WSL', path: '\\\\wsl.localhost\\Debian\\home\\demo\\.claude\\settings.json', exists: true, installed: true, wsl: true, running: false },
+      ] : [];
       return json({ installed: false, path: '~/.claude/settings.json', paths: [{ label: null, path: '~/.claude/settings.json', exists: true, installed: false },
-        ...extra.map((d) => ({ label: d.label, path: d.dir.replace(/\/$/, '') + '/settings.json', exists: true, installed: false }))] });
+        ...extra.map((d) => ({ label: d.label, path: d.dir.replace(/\/$/, '') + '/settings.json', exists: true, installed: false })), ...wsl] });
     }
     if (method !== 'GET') return json({ ok: true });
     return json({ error: 'not in the demo' }, 404);
