@@ -25,6 +25,19 @@ public sealed class HostFailureTests
         protected override Task ExecuteAsync(CancellationToken ct) => Task.Delay(Timeout.Infinite, ct);
     }
 
+    /// <summary>Lets an OperationCanceledException of its own out while the host runs (a timeout, say): its task ends
+    /// canceled, not faulted, and the host still stops for it.</summary>
+    private sealed class CancelsItself : BackgroundService
+    {
+        protected override async Task ExecuteAsync(CancellationToken ct)
+        {
+            await Task.Yield();
+            using var own = new CancellationTokenSource();
+            own.Cancel();
+            own.Token.ThrowIfCancellationRequested();
+        }
+    }
+
     /// <summary>Fails only once a requested stop cancels it, as a service with a careless shutdown path might.</summary>
     private sealed class ThrowsWhenStopped : BackgroundService
     {
@@ -50,7 +63,11 @@ public sealed class HostFailureTests
     private static async Task RunAsync(IHost host, HostFailure failure)
     {
         // the agent copes either way should a later .NET pass the failure on from Run (Program.cs)
-        try { await host.RunAsync().WaitAsync(TimeSpan.FromSeconds(30)); }
+        // only the host's own exception is let through: a host that doesn't stop in time still fails the test
+        var run = host.RunAsync();
+        await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30)));
+        Assert.True(run.IsCompleted, "the host did not stop within 30 s");
+        try { await run; }
         catch (Exception) when (failure.Failures.Count > 0) { }
     }
 
@@ -65,6 +82,18 @@ public sealed class HostFailureTests
         Assert.IsType<NetworkInformationException>(failed.Error);
         Assert.Contains(log.Lines, l => l.Contains("Throws failed and stopped the agent"));
         Assert.Equal(HostFailure.ExitCode, HostFailure.ExitCodeFor(restartUnderServiceManager: false, backgroundServiceFailed: failure.Failures.Count > 0));
+    }
+
+    [Fact]
+    public async Task AServiceThatEndsCanceledOnItsOwnIsAFailureToo()
+    {
+        var (host, failure, log) = Build(s => { s.AddHostedService<Waits>(); s.AddHostedService<CancelsItself>(); });
+        using (host) await RunAsync(host, failure);
+
+        var failed = Assert.Single(failure.Failures);
+        Assert.Equal(nameof(CancelsItself), failed.Service);
+        Assert.IsAssignableFrom<OperationCanceledException>(failed.Error);
+        Assert.Contains(log.Lines, l => l.Contains("CancelsItself failed and stopped the agent"));
     }
 
     [Fact]

@@ -43,9 +43,21 @@ public sealed class HostFailure(Func<IEnumerable<IHostedService>> services, ILog
 
     internal static IReadOnlyList<Failure> Failed(IEnumerable<IHostedService> services) =>
         [.. services.OfType<BackgroundService>()
-            .Select(s => (Service: s, Error: s.ExecuteTask is { IsFaulted: true, Exception: { } e } ? e : null))
+            .Select(s => new { Service = s, Error = ErrorOf(s.ExecuteTask) })
             .Where(x => x.Error is not null)
-            .Select(x => new Failure(x.Service.GetType().Name, x.Error!.InnerExceptions.Count == 1 ? x.Error.InnerException! : x.Error))];
+            .Select(x => new Failure(x.Service.GetType().Name, x.Error!))];
+
+    /// <summary>
+    /// Why a service's task ended before the host began stopping: its exception, or, for a task that ended canceled
+    /// (an OperationCanceledException of its own, the stop token not being cancelled yet), the cancellation itself.
+    /// The host treats both as a failure and stops for them.
+    /// </summary>
+    private static Exception? ErrorOf(Task? task) => task switch
+    {
+        { IsFaulted: true, Exception: { } e } => e.InnerExceptions.Count == 1 ? e.InnerException! : e,
+        { IsCanceled: true } => new TaskCanceledException(task),
+        _ => null,
+    };
 
     /// <summary>
     /// The process's exit code once the host has stopped: a restart requested under launchd or systemd first
