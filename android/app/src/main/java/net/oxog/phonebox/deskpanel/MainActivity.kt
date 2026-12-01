@@ -935,6 +935,20 @@ class MainActivity : Activity(), SensorEventListener {
             view.evaluateJavascript(panelBootstrap(), null)
     }
 
+    /**
+     * Sends the next alarm's showIntent, a PendingIntent of the app that set the alarm. From Android 14 the panel has
+     * to lend its own right to start an activity (it is in front, after a tap); without it Android may drop the start.
+     * False when that app cancelled it, so the caller falls back to the Clock app's list.
+     */
+    private fun sendAlarmShowIntent(show: android.app.PendingIntent): Boolean = try {
+        if (Build.VERSION.SDK_INT >= 34) {
+            val options = android.app.ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            show.send(this, 0, null, null, null, null, options.toBundle())
+        } else show.send()
+        true
+    } catch (_: android.app.PendingIntent.CanceledException) { false }
+
     inner class Bridge {
         private fun ok(key: String) = key == bridgeKey
 
@@ -1119,16 +1133,20 @@ class MainActivity : Activity(), SensorEventListener {
         }
 
         /**
-         * Opens the phone's alarm list, or with [create] its screen for a new alarm. The alarm itself stays the Clock
-         * app's, so it rings even while the panel is closed or the computer is off.
+         * Opens the next alarm in the app that set it (its AlarmClockInfo.showIntent: the Clock app, Sleep as
+         * Android…), else the Clock app's alarm list; with [create] the Clock app's screen for a new alarm. The alarm
+         * itself stays that app's, so it rings even while the panel is closed or the computer is off.
          */
         @JavascriptInterface
         fun openAlarms(key: String, create: Boolean): Boolean {
             if (!ok(key)) return false
+            val show = if (create) null else (getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.nextAlarmClock?.showIntent
             val intent = Intent(if (create) AlarmClock.ACTION_SET_ALARM else AlarmClock.ACTION_SHOW_ALARMS)
             runOnUiThread {
-                // no clock app, or screen pinning refusing to leave the panel: nothing to open is no error either
-                try { startActivity(intent) } catch (_: android.content.ActivityNotFoundException) { } catch (_: SecurityException) { }
+                if (show != null && sendAlarmShowIntent(show)) return@runOnUiThread
+                try { startActivity(intent) }
+                catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this@MainActivity, R.string.no_clock_app, Toast.LENGTH_SHORT).show() }
+                catch (_: SecurityException) { } // screen pinning refusing to leave the panel: no error either
             }
             return true
         }
