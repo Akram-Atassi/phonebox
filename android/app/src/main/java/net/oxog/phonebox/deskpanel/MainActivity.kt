@@ -2,6 +2,7 @@ package net.oxog.phonebox.deskpanel
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AlarmManager
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
@@ -23,6 +24,7 @@ import android.os.SystemClock
 import android.os.Bundle
 import android.os.Build
 import android.os.VibrationEffect
+import android.provider.AlarmClock
 import android.os.Vibrator
 import android.text.format.DateFormat
 import android.util.Log
@@ -1100,6 +1102,33 @@ class MainActivity : Activity(), SensorEventListener {
             runOnUiThread {
                 // with screen pinning on, Android itself refuses to leave the panel; nothing to open is no error either
                 try { startActivity(intent) } catch (_: android.content.ActivityNotFoundException) { }
+            }
+            return true
+        }
+
+        /**
+         * The phone's next alarm clock as {"at": epoch ms}, or "null" when none is set. This is the alarm the Clock app
+         * (or any app using AlarmManager.setAlarmClock) shows in the status bar; Android gives it to every app without a
+         * permission. It stays on the phone: the agent never sees it.
+         */
+        @JavascriptInterface
+        fun nextAlarm(key: String): String {
+            if (!ok(key)) return "null"
+            val next = (getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.nextAlarmClock ?: return "null"
+            return JSONObject().put("at", next.triggerTime).toString()
+        }
+
+        /**
+         * Opens the phone's alarm list, or with [create] its screen for a new alarm. The alarm itself stays the Clock
+         * app's, so it rings even while the panel is closed or the computer is off.
+         */
+        @JavascriptInterface
+        fun openAlarms(key: String, create: Boolean): Boolean {
+            if (!ok(key)) return false
+            val intent = Intent(if (create) AlarmClock.ACTION_SET_ALARM else AlarmClock.ACTION_SHOW_ALARMS)
+            runOnUiThread {
+                // no clock app, or screen pinning refusing to leave the panel: nothing to open is no error either
+                try { startActivity(intent) } catch (_: android.content.ActivityNotFoundException) { } catch (_: SecurityException) { }
             }
             return true
         }

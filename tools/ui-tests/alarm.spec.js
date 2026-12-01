@@ -1,0 +1,70 @@
+const { test, expect } = require('@playwright/test');
+
+// The Next alarm widget reads the phone's next Clock alarm through the Android app (AlarmManager.nextAlarmClock) and
+// opens the Clock app on a tap. The bridge is stubbed here: window.__alarm is what nextAlarm() answers.
+test.use({ timezoneId: 'UTC', locale: 'en-US' });
+
+const NOW = new Date('2026-01-01T12:00:00Z');
+
+async function openWidget(page, { app = true, alarm = null } = {}) {
+  await page.clock.install({ time: NOW });
+  await page.addInitScript(({ app, alarm }) => {
+    const config = JSON.stringify({
+      display: { language: 'en' }, night: { enabled: false }, rules: [], shortcuts: [],
+      pages: [{ id: 'time', title: 'Time', widgets: [{ id: 'al', type: 'alarm', x: 0, y: 0, w: 4, h: 2, options: {} }] }],
+    });
+    localStorage.setItem('cfg', config);
+    localStorage.setItem('pb-demo-config', config);
+    if (!app) return;
+    window.__alarm = alarm;
+    window.__opened = [];
+    window.Android = {
+      nextAlarm: () => (window.__alarm == null ? 'null' : JSON.stringify({ at: window.__alarm })),
+      openAlarms: (key, create) => { window.__opened.push(create); return true; },
+      haptic() {},
+    };
+  }, { app, alarm });
+  await page.goto('/panel/');
+  const widget = page.locator('.w-alarm');
+  await expect(widget).toBeVisible();
+  return widget;
+}
+
+test('shows the next alarm with its day and the time left', async ({ page }) => {
+  const widget = await openWidget(page, { alarm: Date.parse('2026-01-01T19:30:00Z') });
+  await expect(widget.locator('.al-time')).toHaveText(/7:30|19:30/);
+  await expect(widget.locator('.al-day')).toHaveText(/today/i);
+  await expect(widget.locator('.al-left')).toContainText('7');
+  await expect(widget).not.toHaveClass(/\bnone\b/);
+  await expect(widget.locator('.al-add')).toBeVisible();
+});
+
+test('an alarm tomorrow says so', async ({ page }) => {
+  const widget = await openWidget(page, { alarm: Date.parse('2026-01-02T07:00:00Z') });
+  await expect(widget.locator('.al-day')).toHaveText(/tomorrow/i);
+});
+
+test('tapping opens the Clock app, + opens a new alarm', async ({ page }) => {
+  const widget = await openWidget(page, { alarm: Date.parse('2026-01-01T19:30:00Z') });
+  await widget.locator('.al-time').click();
+  await widget.locator('.al-add').click();
+  expect(await page.evaluate(() => window.__opened)).toEqual([false, true]);
+});
+
+test('without an alarm it says so, and picks up a new one within 15 s', async ({ page }) => {
+  const widget = await openWidget(page, { alarm: null });
+  await expect(widget).toHaveClass(/\bnone\b/);
+  await expect(widget.locator('.al-day')).toHaveText('No alarm set');
+  await page.evaluate(() => { window.__alarm = Date.parse('2026-01-01T15:00:00Z'); });
+  await page.clock.runFor(16_000);
+  await expect(widget.locator('.al-day')).toHaveText(/today/i);
+  await expect(widget).not.toHaveClass(/\bnone\b/);
+});
+
+test('outside the phone app it only says where it works', async ({ page }) => {
+  const widget = await openWidget(page, { app: false });
+  await expect(widget).toHaveClass(/\bnone\b/);
+  await expect(widget.locator('.al-day')).toHaveText('Only in the phone app');
+  await expect(widget.locator('.al-add')).toBeHidden();
+  await widget.click(); // nothing to call, and nothing throws
+});
