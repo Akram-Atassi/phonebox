@@ -173,6 +173,25 @@ public sealed class ClaudeQuotaScheduleTests : IDisposable
     }
 
     [Fact]
+    public async Task ALaterScheduleFromAnotherAgentMovesTheTimeTheCheckingStatusNames()
+    {
+        SignIn("token-1", _t0 + 3_600_000);
+        _api.Respond(HttpStatusCode.OK, Usage);
+        var restarted = Agent();
+        File.WriteAllText(restarted.ClaudeSchedulePath, $$"""{"nextAt":{{_t0 + 2 * Minute}},"failures":0}""");
+        restarted.LoadClaudeCache(_t0);
+        await restarted.ClaudeTickAsync(_t0, default);
+        string At(long ms) => QuotaMonitor.CheckingPrefix + DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("HH:mm");
+        Assert.Equal(At(_t0 + 2 * Minute), Claude(restarted).Error);
+
+        // another agent's failed check pushed the schedule on, still without a reading to share
+        File.WriteAllText(restarted.ClaudeSchedulePath, $$"""{"nextAt":{{_t0 + 5 * Minute}},"failures":0}""");
+        await restarted.ClaudeTickAsync(_t0 + 2 * Minute, default);
+        Assert.Equal(0, _api.Calls);
+        Assert.Equal(At(_t0 + 5 * Minute), Claude(restarted).Error);
+    }
+
+    [Fact]
     public async Task WithoutASignInAFutureScheduleStillShowsNoCard()
     {
         var agent = Agent();
