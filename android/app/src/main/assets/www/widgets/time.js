@@ -157,7 +157,12 @@ W.alarm = {
     const time = h('div', 'al-time'), day = h('div', 'al-day'), left = h('div', 'al-left');
     const add = labelled(h('button', 'pb al-add', icon('plus')), tp('New alarm'));
     add.hidden = !native;
-    box.append(h('div', 'al-head', h('div', 'w-title', o.title || en('Next alarm')), add), time, day, left);
+    // a native button (named by the alarm it shows) so the alarm list opens from the keyboard too; its click reaches
+    // the box, where a tap anywhere on the widget opens the list
+    const show = h('button', 'al-show', time, day, left);
+    show.type = 'button';
+    show.disabled = !native;
+    box.append(h('div', 'al-head', h('div', 'w-title', o.title || en('Next alarm')), add), show);
     const open = (create) => { if (!native) return; haptic(); try { bridge.openAlarms(create); } catch (_) {} };
     box.addEventListener('click', () => open(false));
     add.addEventListener('click', (e) => { e.stopPropagation(); open(true); });
@@ -173,7 +178,8 @@ W.alarm = {
     return {
       update() {
         const now = Date.now();
-        if (native && now - readAt > 15000) read();
+        // now < readAt: the phone's clock was set back, which must not hold the next read off for that long
+        if (native && (now - readAt > 15000 || now < readAt)) read();
         const k = JSON.stringify([native, at, Math.floor(now / 30000), fmtHM(new Date(0))]);
         if (k === shown) return;
         shown = k;

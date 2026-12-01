@@ -51,6 +51,24 @@ test('tapping opens the Clock app, + opens a new alarm', async ({ page }) => {
   expect(await page.evaluate(() => window.__opened)).toEqual([false, true]);
 });
 
+test('the alarm list opens from the keyboard too', async ({ page }) => {
+  const widget = await openWidget(page, { alarm: Date.parse('2026-01-01T19:30:00Z') });
+  const show = widget.locator('.al-show');
+  await expect(show).toHaveAccessibleName(/today/i);
+  await show.focus();
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => window.__opened)).toEqual([false]);
+});
+
+test('a clock set back does not hold off the next read', async ({ page }) => {
+  const widget = await openWidget(page, { alarm: null });
+  await expect(widget.locator('.al-day')).toHaveText('No alarm set');
+  await page.evaluate(() => { window.__alarm = Date.parse('2026-01-01T15:00:00Z'); });
+  await page.clock.setSystemTime(new Date('2026-01-01T11:30:00Z'));
+  await page.clock.runFor(2_000);
+  await expect(widget.locator('.al-day')).toHaveText(/today/i);
+});
+
 test('without an alarm it says so, and picks up a new one within 15 s', async ({ page }) => {
   const widget = await openWidget(page, { alarm: null });
   await expect(widget).toHaveClass(/\bnone\b/);
