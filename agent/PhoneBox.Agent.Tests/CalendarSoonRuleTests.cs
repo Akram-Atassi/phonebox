@@ -100,7 +100,8 @@ public sealed class CalendarSoonRuleTests
                 new BatteryMonitor(NullLogger<BatteryMonitor>.Instance), new PingMonitor(), new AudioControl(), NullLogger<RuleEngine>.Instance);
         }
 
-        public CalendarEvent At(string title, long startsIn, string calendar = "Work") => new(title, Now + startsIn, Now + startsIn + 30 * Minute, false, null, calendar, "#60a5fa");
+        public CalendarEvent At(string title, long startsIn, string feed = "https://example.test/work.ics", string calendar = "Calendar") =>
+            new(title, Now + startsIn, Now + startsIn + 30 * Minute, false, null, calendar, "#60a5fa") { Source = CalendarEvent.SourceOf(feed) };
 
         public void Feed(params CalendarEvent[] events) =>
             typeof(CalendarMonitor).GetField("_snap", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
@@ -146,8 +147,9 @@ public sealed class CalendarSoonRuleTests
         e.Feed(e.At("Standup", 5 * Minute), e.At("Design review", 5 * Minute), e.At("1:1", 5 * Minute)); // added later at the same time
         Assert.Equal(["1:1"], e.Pass()); // only the new one
 
-        e.Feed(e.At("Standup", 5 * Minute), e.At("Design review", 5 * Minute), e.At("1:1", 5 * Minute), e.At("1:1", 5 * Minute, "Personal"));
-        Assert.Equal(["1:1"], e.Pass()); // the same title and time in another calendar is another event
+        // the same title and time in another feed is another event, also when both feeds have the same (default) name
+        e.Feed(e.At("Standup", 5 * Minute), e.At("Design review", 5 * Minute), e.At("1:1", 5 * Minute), e.At("1:1", 5 * Minute, "https://example.test/home.ics"));
+        Assert.Equal(["1:1"], e.Pass());
         Assert.Empty(e.Pass());
     }
 
@@ -168,5 +170,17 @@ public sealed class CalendarSoonRuleTests
         Assert.Empty(e.Pass()); // a new event, but the condition is back only now
         Thread.Sleep(1100);
         Assert.Equal(["Design review"], e.Pass());
+    }
+
+    [Fact]
+    public void TheFeedIdentityStaysOffThePhoneAndOutOfTheAddress()
+    {
+        var url = "https://calendar.example.test/private/secret-token/basic.ics";
+        var ev = new CalendarEvent("Standup", Now, Now + Minute, false, null, "Calendar", "#60a5fa") { Source = CalendarEvent.SourceOf(url) };
+        Assert.Equal(CalendarEvent.SourceOf(" " + url + " "), ev.Source); // stable for the same feed
+        Assert.NotEqual(CalendarEvent.SourceOf("https://calendar.example.test/other.ics"), ev.Source);
+        Assert.DoesNotContain("secret-token", ev.Source);
+        var json = System.Text.Json.JsonSerializer.Serialize(ev);
+        Assert.DoesNotContain(ev.Source, json); // not sent to the phone
     }
 }

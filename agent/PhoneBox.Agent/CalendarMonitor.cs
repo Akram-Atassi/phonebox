@@ -3,7 +3,17 @@ using System.Text;
 
 namespace PhoneBox.Agent;
 
-public sealed record CalendarEvent(string Title, long Start, long End, bool AllDay, string? Location, string Calendar, string Color);
+public sealed record CalendarEvent(string Title, long Start, long End, bool AllDay, string? Location, string Calendar, string Color)
+{
+    /// <summary>
+    /// Which feed the event came from, for telling events apart when two feeds share a name (or have none): a hash of
+    /// the feed's address, so the address itself never shows. Internal, so it stays out of what the phone receives.
+    /// </summary>
+    internal string Source { get; init; } = "";
+
+    internal static string SourceOf(string url) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(url.Trim())))[..16];
+}
 
 public sealed record CalendarSnapshot(IReadOnlyList<CalendarEvent> Events, long Updated, IReadOnlyList<string> Errors);
 
@@ -60,7 +70,8 @@ public sealed class CalendarMonitor(ConfigStore config, ILogger<CalendarMonitor>
                 var url = src.Url.Trim();
                 if (url.StartsWith("webcal://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url[9..];
                 var text = await Http.GetStringAsync(url, ct);
-                var fresh = Ics.Parse(text, from, to).Select(e => e with { Calendar = name, Color = src.Color ?? "#60a5fa" }).ToList();
+                var source = CalendarEvent.SourceOf(src.Url);
+                var fresh = Ics.Parse(text, from, to).Select(e => e with { Calendar = name, Color = src.Color ?? "#60a5fa", Source = source }).ToList();
                 _lastGood[src.Url] = fresh;
                 events.AddRange(fresh);
             }
