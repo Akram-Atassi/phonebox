@@ -500,6 +500,12 @@ public sealed class ClaudeQuotaScheduleTests : IDisposable
         _ = agent.ReadClaudeAgain();
         await agent.ClaudeReadTickAsync(_t0 + 20_000, default);
         Assert.Equal(QuotaMonitor.SignInEnded, Claude(agent).Error);
+
+        SignIn("token-3", _t0 + 7_200_000); // signed in again, while the wait still runs
+        _ticks += QuotaMonitor.ClaudeAgainGapMs;
+        _ = agent.ReadClaudeAgain();
+        await agent.ClaudeReadTickAsync(_t0 + 30_000, default);
+        Assert.StartsWith("Checking", Claude(agent).Error);
         Assert.Equal(1, _api.Calls);
     }
 

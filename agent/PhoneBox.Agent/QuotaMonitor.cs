@@ -1046,6 +1046,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         var wait = token.Length == 0 ? NoCliSignIn
             : expires > 0 && expires - nowMs < ClaudeTokenMarginMs ? ended ? SignInEnded : "Token expired; it will refresh when the Claude Code CLI runs"
             : print == _claudeRefused && nowMs - _claudeRefusedAt is >= 0 and < ClaudeRefusedRetryMs ? refusedMessage : null;
+        var renewed = _claudeAwaitingToken && wait is null;
         _claudeAwaitingToken = wait is not null;
         if (wait is not null)
         {
@@ -1053,7 +1054,12 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
             return;
         }
 
-        if (nowMs < _claudeNextAt) return;
+        if (nowMs < _claudeNextAt)
+        {
+            // the sign-in works again, and only the wait is left: the card no longer asks for a sign-in
+            if (renewed) _claude = Keep(plan, $"{CheckingPrefix}{DateTimeOffset.FromUnixTimeMilliseconds(_claudeNextAt).ToLocalTime():HH:mm}");
+            return;
+        }
         if (AdoptShared(plan, print, refusedMessage, nowMs) || nowMs < _claudeNextAt) return;
 
         var (result, retryAfter) = await FetchClaude(plan, token, refusedMessage, nowMs, ct);
