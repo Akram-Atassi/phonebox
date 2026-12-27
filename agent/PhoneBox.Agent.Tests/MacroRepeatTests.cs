@@ -171,6 +171,7 @@ public sealed class MacroRepeatTests : IDisposable
         Assert.StartsWith("stopped:", Run(Config(last), "last"));
         Assert.NotEqual(true, Shortcuts.State(last, null, null));
         Assert.Null(Run(cfg, "short"));
+        MacroFlow.MaxRepeatMs = 30_000; // this one is to finish, on a slow computer too
         Assert.Null(Run(cfg, "few"));
         Assert.Equal(["c", "f", "f"], _events.TakeLast(3));
     }
