@@ -882,7 +882,7 @@ public sealed class ClaudeQuotaScheduleTests : IDisposable
         await agent.ClaudeReadTickAsync(_t0 + 150_000, default);
         Assert.Equal(2, _api.Calls);
         _api.Respond(HttpStatusCode.OK, Usage);
-        await agent.ClaudeReadTickAsync(_t0 + 186_000, default);
+        await agent.ClaudeReadTickAsync(_t0 + 240_000, default); // well past 185 s: the extra account's start also counts real time
         Assert.Equal(4, _api.Calls);
     }
 
