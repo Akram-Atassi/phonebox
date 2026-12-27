@@ -967,6 +967,10 @@ body.offline .w-media.phone-song .offline-msg { display: none; }
 .q-plan { font-size: .73em; color: var(--q); background: color-mix(in srgb, var(--q) 15%, transparent); padding: 2px 8px; border-radius: 7px; font-weight: 600; white-space: nowrap; flex: none; max-width: 55%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .q-hidden-note { margin-block-start: auto; margin-block-end: auto; color: var(--muted); font-size: 14px; font-size: clamp(12px, 7cqmin, 18px); }
 .q-upd { margin-inline-start: auto; font-size: .73em; color: var(--dim); white-space: nowrap; }
+/* ↻ on a Claude card (.sl-refresh, the Slack widget's button) ends the header, after the age when there is one. */
+.q-head .q-refresh { align-self: center; margin-inline-start: auto; margin-inline-end: 0; }
+.q-upd + .q-refresh { margin-inline-start: 0; }
+.q-card.q-paged .q-refresh { margin-inline-end: 4px; } /* clear of the page dots */
 /* The rings take the room the head, details and foot leave, in a grid of [dial, labels] columns: every dial shares the
    first row, so they are the same size and top-aligned however many lines their labels have, and each dial is as large
    as both its cell's width and height allow. */
@@ -1023,7 +1027,7 @@ body.offline .w-media.phone-song .offline-msg { display: none; }
 .q-overview-card .q-foot { display: none; } }
 @container (max-height: 175px) { .q-reset, .q-left, .q-card:not(.q-overview-card) .q-foot { display: none; } }
 @container (max-height: 175px) { .q-card-error:not(.q-overview-card) .q-foot { display: flex; } }
-@container (max-height: 120px) { .q-plan, .q-upd, .q-left, .q-reset, .q-pace { display: none; } .q-head { font-size: 13px; } .q-rings { column-gap: 4px; } .q-meta { padding-top: 0; overflow: hidden; } .q-label { font-size: 9px; overflow: hidden; overflow-wrap: normal; word-break: normal; } }
+@container (max-height: 120px) { .q-upd + .q-refresh { margin-inline-start: auto; } .q-plan, .q-upd, .q-left, .q-reset, .q-pace { display: none; } .q-head { font-size: 13px; } .q-rings { column-gap: 4px; } .q-meta { padding-top: 0; overflow: hidden; } .q-label { font-size: 9px; overflow: hidden; overflow-wrap: normal; word-break: normal; } }
 @container (max-height: 72px) { .q-meta { display: none; } .q-rings:not(.q-rings-grid) { grid-template-rows: minmax(0, var(--q-col)); } }
 /* A 2×2 card keeps its one-line short names even when the card is shorter than 72px. */
 .q-card.q-short .q-meta { display: flex; }

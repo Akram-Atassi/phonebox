@@ -870,16 +870,64 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     /// </summary>
     internal async Task ClaudeReadTickAsync(long nowMs, CancellationToken ct)
     {
-        if (!ClaudeRead())
+        var again = _claudeAgain;
+        try
         {
-            DropGoneExtraClaude(config?.Get().Claude.ExtraCredentialDirs ?? []);
-            return;
+            if (!ClaudeRead())
+            {
+                DropGoneExtraClaude(config?.Get().Claude.ExtraCredentialDirs ?? []);
+                return;
+            }
+            // Only the minute between two looks at the sign-in is skipped: the schedule, a Retry-After, the back-off and a
+            // refused token are judged as on any other pass.
+            if (again is not null)
+            {
+                _claudeCredsReadAt = 0;
+                foreach (var extra in _extraClaude.Values) extra._claudeCredsReadAt = 0;
+            }
+            var started = ClaudeClock.GetTimestamp();
+            await ClaudeTickAsync(nowMs, ct);
+            // the extra accounts are asked after the default one: their waits count from then, however long it took
+            await ExtraClaudeTickAsync(config?.Get().Claude.ExtraCredentialDirs ?? [],
+                nowMs + (long)ClaudeClock.GetElapsedTime(started).TotalMilliseconds, ct);
         }
-        var started = ClaudeClock.GetTimestamp();
-        await ClaudeTickAsync(nowMs, ct);
-        // the extra accounts are asked after the default one: their waits count from then, however long it took
-        await ExtraClaudeTickAsync(config?.Get().Claude.ExtraCredentialDirs ?? [],
-            nowMs + (long)ClaudeClock.GetElapsedTime(started).TotalMilliseconds, ct);
+        finally
+        {
+            if (again is not null)
+            {
+                lock (_claudeAgainLock)
+                {
+                    _claudeAgain = null;
+                    _claudeAgainDoneAt = TicksNow;
+                }
+                again.TrySetResult();
+            }
+        }
+    }
+
+    /// <summary>A tap this soon after the last read it asked for changes nothing.</summary>
+    internal const long ClaudeAgainGapMs = 5_000;
+    private readonly Lock _claudeAgainLock = new();
+    private volatile TaskCompletionSource? _claudeAgain; // a tap on a card's refresh button the usage loop has not answered yet
+    private long _claudeAgainDoneAt = -1;                // TicksNow of the last one it answered, -1 before the first
+
+    /// <summary>
+    /// The refresh button on a Claude card (#1121): the usage loop looks at the Claude sign-ins now instead of on its next
+    /// pass, and asks Anthropic only where a request is due anyway. The task ends with that pass. Taps while it runs share
+    /// it, and nothing is read while no widget or rule reads Claude (<see cref="ClaudeRead"/>).
+    /// </summary>
+    public Task ReadClaudeAgain()
+    {
+        Task pass;
+        lock (_claudeAgainLock)
+        {
+            if (_claudeAgain is { } running) return running.Task;
+            if (!ClaudeRead() || (_claudeAgainDoneAt >= 0 && TicksNow - _claudeAgainDoneAt < ClaudeAgainGapMs)) return Task.CompletedTask;
+            _claudeAgain = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            pass = _claudeAgain.Task;
+        }
+        _askedWake.TrySetResult();
+        return pass;
     }
 
     /// <summary>
@@ -959,7 +1007,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         }
 
         string plan, token;
-        long expires;
+        long expires, signInEnds;
         try
         {
             using var creds = JsonDocument.Parse(json);
@@ -974,6 +1022,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
             token = Str(o, "accessToken") ?? "";
             // TryGetInt64 throws on a non-number; an unknown expiry is left to the server to judge
             expires = o.TryGetProperty("expiresAt", out var e) && e.ValueKind == JsonValueKind.Number && e.TryGetInt64(out var ms) ? ms : 0;
+            signInEnds = o.TryGetProperty("refreshTokenExpiresAt", out var r) && r.ValueKind == JsonValueKind.Number && r.TryGetInt64(out var end) ? end : 0;
         }
         catch (JsonException)
         {
@@ -987,11 +1036,15 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         _claudeUnreadable = 0;
 
         var print = token.Length == 0 ? "" : Fingerprint(token);
+        // Past the end of the sign-in itself Claude Code can't renew the token any more: running it is not enough (#1121).
+        // Only the message depends on it; a token that still works is used until it expires.
+        var ended = signInEnds > 0 && signInEnds <= nowMs;
+        var refusedMessage = ended ? SignInEnded : RefusedMessage;
         // A plan without a token is what the Claude Desktop app leaves in the file: it keeps its own sign-in to itself,
         // so only a Claude Code command-line sign-in can be used here (#247)
         var wait = token.Length == 0 ? NoCliSignIn
-            : expires > 0 && expires - nowMs < ClaudeTokenMarginMs ? "Token expired; it will refresh when Claude Code runs"
-            : print == _claudeRefused && nowMs - _claudeRefusedAt is >= 0 and < ClaudeRefusedRetryMs ? RefusedMessage : null;
+            : expires > 0 && expires - nowMs < ClaudeTokenMarginMs ? ended ? SignInEnded : "Token expired; it will refresh when the Claude Code CLI runs"
+            : print == _claudeRefused && nowMs - _claudeRefusedAt is >= 0 and < ClaudeRefusedRetryMs ? refusedMessage : null;
         _claudeAwaitingToken = wait is not null;
         if (wait is not null)
         {
@@ -1000,9 +1053,9 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         }
 
         if (nowMs < _claudeNextAt) return;
-        if (AdoptShared(plan, print, nowMs) || nowMs < _claudeNextAt) return;
+        if (AdoptShared(plan, print, refusedMessage, nowMs) || nowMs < _claudeNextAt) return;
 
-        var (result, retryAfter) = await FetchClaude(plan, token, nowMs, ct);
+        var (result, retryAfter) = await FetchClaude(plan, token, refusedMessage, nowMs, ct);
         var answeredMs = nowMs + (long)ClaudeClock.GetElapsedTime(started).TotalMilliseconds;
         long next;
         switch (result)
@@ -1190,10 +1243,12 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         return p with { Id = "codex@" + x.Label, Name = "Codex · " + x.Label, Error = error };
     });
 
-    private const string RefusedMessage = "Anthropic did not accept the sign-in; it will refresh when Claude Code runs";
+    /// <summary>The status past the end of the sign-in (<c>refreshTokenExpiresAt</c>). What to do comes first: a narrow card cuts the end.</summary>
+    internal const string SignInEnded = "Sign in to the Claude Code CLI again; its sign-in has ended";
+    private const string RefusedMessage = "Anthropic did not accept the sign-in; it will refresh when the Claude Code CLI runs";
 
     /// <summary>Sends the one request and sets <see cref="_claude"/> from its answer.</summary>
-    private async Task<(ClaudeResult, TimeSpan?)> FetchClaude(string plan, string token, long nowMs, CancellationToken ct)
+    private async Task<(ClaudeResult, TimeSpan?)> FetchClaude(string plan, string token, string refusedMessage, long nowMs, CancellationToken ct)
     {
         try
         {
@@ -1207,7 +1262,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
                 return (ClaudeResult.Limited, RetryAfter(res.Headers.RetryAfter) ?? TimeSpan.FromMinutes(5));
             if (res.StatusCode == HttpStatusCode.Unauthorized)
             {
-                _claude = Keep(plan, RefusedMessage);
+                _claude = Keep(plan, refusedMessage);
                 return (ClaudeResult.Refused, null);
             }
             if (!res.IsSuccessStatusCode)
@@ -1262,7 +1317,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     /// and the time the next request may go out.
     /// </summary>
     /// <returns>True when the token was refused before (by another agent, or before a restart): don't send it.</returns>
-    private bool AdoptShared(string plan, string print, long nowMs)
+    private bool AdoptShared(string plan, string print, string refusedMessage, long nowMs)
     {
         if (ReadClaudeCache(nowMs) is { UpdatedAt: { } at } cached && at > (_claude?.UpdatedAt ?? 0) && at <= nowMs)
             _claude = cached with { Plan = plan };
@@ -1273,7 +1328,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         if (shared is { Refused: { } refused } && refused == print && nowMs - shared.RefusedAt is >= 0 and < ClaudeRefusedRetryMs)
         {
             (_claudeRefused, _claudeRefusedAt, _claudeAwaitingToken) = (refused, shared.RefusedAt, true);
-            _claude = Keep(plan, RefusedMessage);
+            _claude = Keep(plan, refusedMessage);
             return true;
         }
         // A schedule further ahead than any wait was written before the clock was set back: it no longer applies. One

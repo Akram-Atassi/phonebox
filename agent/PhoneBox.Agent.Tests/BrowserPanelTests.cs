@@ -684,6 +684,7 @@ public sealed class BrowserPanelUnitTests
     [InlineData("/api/volume")]
     [InlineData("/api/approvals/abc")]
     [InlineData("/api/quotas")]
+    [InlineData("/api/quotas/refresh")] // the refresh button on a Claude card
     [InlineData("/api/art")]
     [InlineData("/api/controls/state")]
     [InlineData("/api/controls/command/volume")]

@@ -1236,6 +1236,30 @@ function shortQuotaLabel(label) {
   return quotaText(s);
 }
 
+// ↻ on a Claude card whose numbers are old or that shows an error (#1121): the agent looks at the sign-in and, when a
+// request is due, at the usage again now. A healthy card is read every 3 minutes and reaches the panel within one more.
+const CLAUDE_OLD_MS = 5 * 60_000;
+let claudeReading = false; // one read for every Claude card on the panel, as the agent does it
+const claudeCanReread = (p) => baseProviderId(p.id) === 'claude' && (p.source || 'local') === 'local'
+  && (claudeReading || !!p.error || !p.updatedAt || clockNow() - p.updatedAt > CLAUDE_OLD_MS);
+async function readClaudeAgain() {
+  if (claudeReading) return;
+  haptic();
+  claudeReading = true;
+  emit('quotas');
+  try { D.quotas = await api('/quotas/refresh', 'POST', 25_000); } catch (_) {} // the card keeps what it shows
+  claudeReading = false;
+  emit('quotas');
+}
+function claudeRefreshButton() {
+  const button = h('button', 'sl-refresh q-refresh' + (claudeReading ? ' busy' : ''), h('span', null, '↻'));
+  button.type = 'button';
+  button.disabled = claudeReading;
+  button.setAttribute('aria-label', t('w.slack.refresh'));
+  button.addEventListener('click', (e) => { e.stopPropagation(); readClaudeAgain(); }); // a tap on the grid turns its page
+  return button;
+}
+
 // The card of one provider, shared by the quotas and CodexBar widgets in both layouts: the layout only changes how the
 // cards are placed, not what a card looks like.
 function quotaCard(p, { flex, sessionDetails, showRemaining = false, shortLabels = false }) {
@@ -1250,7 +1274,8 @@ function quotaCard(p, { flex, sessionDetails, showRemaining = false, shortLabels
     return card;
   }
   card.appendChild(h('div', 'q-head', h('span', 'q-logo', providerLogo(st)), h('span', 'q-name', p.name), h('span', 'q-plan', p.id === 'ollama' ? quotaText(p.plan) : p.plan),
-    p.updatedAt ? h('span', 'q-upd', fmtDur(clockNow() - p.updatedAt) + ' ago') : null));
+    p.updatedAt ? h('span', 'q-upd', fmtDur(clockNow() - p.updatedAt) + ' ago') : null,
+    claudeCanReread(p) ? claudeRefreshButton() : null));
   const compact = limits.length >= 4;
   const rings = h('div', 'q-rings' + (compact ? ' q-rings-grid' : ''));
   rings.style.setProperty('--n', String(Math.max(1, limits.length)));
