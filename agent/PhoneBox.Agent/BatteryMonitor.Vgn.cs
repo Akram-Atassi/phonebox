@@ -226,7 +226,7 @@ public sealed partial class BatteryMonitor
                     if (VgnBackedOff(path, now)) continue;
                     if (ReadVgnDevice(path, name, deadline, stillEnabled) is { } device)
                     {
-                        readings.Add(device);
+                        readings.Add(device.IdentifiedBy("vgn", path));
                         VgnAnswered(path);
                     }
                     // not when the setting stopped the scan: then the mouse was not asked

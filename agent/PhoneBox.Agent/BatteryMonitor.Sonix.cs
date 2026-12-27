@@ -276,7 +276,8 @@ public sealed partial class BatteryMonitor
                 if (!SonixStopped(stillEnabled))
                     foreach (var i in pending)
                         if (readingsByDongle[i] is null) SonixMissed(toAsk[i], Environment.TickCount64);
-                readings.AddRange(readingsByDongle.OfType<DeviceBattery>());
+                for (var i = 0; i < readingsByDongle.Length; i++)
+                    if (readingsByDongle[i] is { } reading) readings.Add(reading.IdentifiedBy("sonix", toAsk[i]));
             }
             finally { SetupDiDestroyDeviceInfoList(set); }
         }

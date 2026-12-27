@@ -117,7 +117,8 @@ public sealed partial class BatteryMonitor
                 if (!enabled() || Environment.TickCount64 >= deadline) break;
                 try
                 {
-                    var id = File.ReadLines(path + "/device/uevent").FirstOrDefault(s => s.StartsWith("HID_ID="));
+                    var fields = File.ReadAllLines(path + "/device/uevent");
+                    var id = fields.FirstOrDefault(s => s.StartsWith("HID_ID="));
                     if (id == null || id[7..] is not (VxeId or AulaId or CycloneId)) continue;
                     // sysfs advertises a 4096-byte file even when the descriptor is shorter.
                     using var descriptor = File.OpenRead(path + "/device/report_descriptor");
@@ -134,7 +135,13 @@ public sealed partial class BatteryMonitor
                     if (model == Model.Cyclone || Query(handle, model, true, deadline, enabled, ref stalled)?.Level > 0)
                         battery = Query(handle, model, false, deadline, enabled, ref stalled);
                     if (!enabled()) return [];
-                    if (battery != null) devices.Add(battery);
+                    if (battery != null)
+                    {
+                        // hidraw numbers change on reconnect. Prefer the receiver's serial or physical USB port.
+                        var key = fields.FirstOrDefault(s => s.StartsWith("HID_UNIQ=") && s.Length > 9)
+                            ?? fields.FirstOrDefault(s => s.StartsWith("HID_PHYS=") && s.Length > 9) ?? receiver;
+                        devices.Add(battery.IdentifiedBy("hidraw", id + ":" + key));
+                    }
                     Finish(receiver, model, Environment.TickCount64, deadline, battery != null, stalled);
                 }
                 catch (IOException) { } // Receiver unplugged during enumeration.

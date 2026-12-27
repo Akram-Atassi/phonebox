@@ -192,6 +192,19 @@ public class BatteryTests
         => Assert.Equal(expected, BatteryMonitor.CoarseBluetoothAddress(info));
 
     [Fact]
+    public void GaugeIdentitySurvivesRenamingAndTheSwitchBetweenUpowerAndBluez()
+    {
+        var mouse = new DeviceBattery("MX Master", 50, "mouse", false);
+        var one = BatteryMonitor.IdentifyUpower(mouse, "mouse_0", "native-path: /org/bluez/hci0/dev_00_11_22_AA_BB_CC");
+        var two = BatteryMonitor.IdentifyUpower(mouse, "mouse_1", "serial: 00:11:22:AA:BB:DD");
+        var renamed = BatteryMonitor.IdentifyUpower(mouse with { Name = "Office", Level = 70 }, "mouse_2", "serial: 00:11:22:aa:bb:cc");
+        Assert.NotNull(one.SourceKey);
+        Assert.Equal(one.SourceKey, renamed.SourceKey);
+        Assert.NotEqual(one.SourceKey, two.SourceKey);
+        Assert.NotEqual(BatteryMonitor.IdentifyUpower(mouse, "a", "").SourceKey, BatteryMonitor.IdentifyUpower(mouse, "b", "").SourceKey);
+    }
+
+    [Fact]
     public void TwoMiceOfOneModelAreToldApartByTheirAddress()
     {
         var first = new DeviceBattery("MX Master 2S", 50, "mouse", false);
@@ -226,7 +239,7 @@ public class BatteryTests
             new(@"BTHLE\DEV_123456AABBDD\four", null, "Unknown connection mouse", 80),
         ]);
         Assert.Equal([new("Galaxy Buds4 Pro", 93, "headphones", null),
-            new("M720 Triathlon", 100, "mouse", null), new("Unknown connection mouse", 80, "mouse", null)], devices);
+            new("M720 Triathlon", 100, "mouse", null), new("Unknown connection mouse", 80, "mouse", null)], devices.Select(d => d with { SourceKey = null }));
     }
 
     [Fact]
@@ -244,6 +257,12 @@ public class BatteryTests
             new(@"BTHENUM\service\branch&123456ABCDED_C00000000", false, "Bose headphones", 40),
         ]);
         Assert.Equal(["Bose headphones (CDEF)", "Bose headphones (CDEC)"], devices.Select(d => d.Name));
+        var alone = Assert.Single(BatteryMonitor.WindowsBluetoothBatteries([
+            new(@"BTHLE\DEV_123456abcdec\other", true, "Bose headphones", 62),
+        ]));
+        Assert.NotNull(alone.SourceKey);
+        Assert.NotEqual(devices[0].SourceKey, alone.SourceKey);
+        Assert.Equal(devices[1].SourceKey, alone.SourceKey);
     }
 
     [Theory]
@@ -390,6 +409,26 @@ public class BatteryTests
     [InlineData(0xFFFF, null)]
     public void RazerKindFromPid_MapsKnownDevicesAndFallsBackToName(int pid, string? expectedKind)
         => Assert.Equal(expectedKind, BatteryMonitor.RazerKindFromPid(pid));
+
+    [Theory]
+    [InlineData("corsair")]
+    [InlineData("razer")]
+    public void IndividualBatteryReadingsSurviveTheListMerge(string source)
+    {
+        var mouse = new DeviceBattery("Gaming mouse", 40, "mouse", false);
+        var receiver = mouse.IdentifiedBy(source, "receiver");
+        var other = (mouse with { Level = 60 }).IdentifiedBy(source, "receiver-2");
+        var cable = (mouse with { Level = 45, Charging = true }).IdentifiedBy(source, "cable");
+        var sleeping = new DeviceBattery("Sleeping", 75, "keyboard", false);
+
+        var both = BatteryMonitor.WindowsBatteryViews([], [receiver, other, cable], [sleeping]);
+        Assert.Equal([cable, sleeping], both.List);
+        Assert.Equal([receiver, other, cable], both.Individual);
+        var unplugged = BatteryMonitor.WindowsBatteryViews([], [other, receiver], []);
+        Assert.Equal(40, Assert.Single(unplugged.Individual, d => d.SourceKey == receiver.SourceKey).Level);
+        var missing = BatteryMonitor.WindowsBatteryViews([], [other], []);
+        Assert.DoesNotContain(missing.Individual, d => d.SourceKey == receiver.SourceKey);
+    }
 
     [Fact]
     public void MergeRazerIntoBluetooth_PreservesBluetoothDuplicatesAndCollapsesCableWithDongle()
@@ -645,7 +684,7 @@ public class BatteryTests
         public readonly List<(byte Target, byte Property)> Sent = [];
         public long Now = 1_000;
 
-        public List<(int ProductId, int Level, bool Charging)> Read(params (byte, byte, string)[] replies)
+        public List<(int ProductId, int Level, bool Charging, byte Target)> Read(params (byte, byte, string)[] replies)
         {
             Sent.Clear();
             return BatteryMonitor.QueryCorsairInterface(0x0A6B, State, CorsairReplies(Sent, replies), clock: () => Now);
@@ -662,7 +701,7 @@ public class BatteryTests
         Assert.Empty(receiver.Read(CorsairBothAnswering));
         Assert.All(receiver.Sent, s => Assert.Equal((0x08, Connected), s));
 
-        Assert.Equal([(0x0A69, 90, false), (0x1B4C, 94, false)], receiver.Read(CorsairBothAnswering));
+        Assert.Equal([(0x0A69, 90, false, (byte)0x09), (0x1B4C, 94, false, (byte)0x0A)], receiver.Read(CorsairBothAnswering));
 
         // A bit set for the first time waits for the next read.
         receiver = new CorsairReceiver();
@@ -701,7 +740,7 @@ public class BatteryTests
 
         // The headset leaves: the receiver would keep anything sent to it.
         (byte, byte, string)[] mouseOnly = [CorsairMouseConnected, .. CorsairHeadsetSlot, .. CorsairMouseSlot];
-        Assert.Equal([(0x1B4C, 94, false)], receiver.Read(mouseOnly));
+        Assert.Equal([(0x1B4C, 94, false, (byte)0x0A)], receiver.Read(mouseOnly));
         Assert.Equal(0, receiver.SentTo(0x09));
 
         Assert.Empty(receiver.Read((0x08, Connected, "010002000000")));
@@ -772,7 +811,7 @@ public class BatteryTests
         receiver.Now += BatteryMonitor.CorsairReidentifyMs;
         var found = receiver.Read(
             [CorsairBothConnected, .. CorsairHeadsetSlot, (0x09, Pid, "010102005203"), .. CorsairMouseSlot]);
-        Assert.Equal([(0x1B4C, 94, false)], found);
+        Assert.Equal([(0x1B4C, 94, false, (byte)0x0A)], found);
         Assert.All(receiver.Sent.Where(s => s.Target == 0x09), s => Assert.Equal(Pid, s.Property));
 
         Assert.Equal(2, receiver.Read(CorsairBothAnswering).Count);
@@ -832,7 +871,7 @@ public class BatteryTests
         var receiver = new CorsairReceiver();
         receiver.Read(replies);
 
-        Assert.Equal([(0x1B4C, 94, false)], receiver.Read(replies));
+        Assert.Equal([(0x1B4C, 94, false, (byte)0x0A)], receiver.Read(replies));
         Assert.All(receiver.Sent.Where(s => s.Target == 0x09), s => Assert.Equal(Pid, s.Property));
     }
 
@@ -876,7 +915,7 @@ public class BatteryTests
         var found = BatteryMonitor.QueryCorsairInterface(0x1B4C, new(),
             CorsairReplies(sent, (0x08, Level, "00000200E803"), (0x08, State, "000002000300")));
 
-        Assert.Equal([(0x1B4C, 100, true)], found);
+        Assert.Equal([(0x1B4C, 100, true, (byte)0x08)], found);
         Assert.All(sent, s => Assert.Equal(0x08, s.Target));
     }
 
@@ -1524,6 +1563,18 @@ public class BatteryTests
     }
 
     [Fact]
+    public void LogitechGaugeIdFollowsTheSlotModelAndKind()
+    {
+        var mouse = new DeviceBattery("G502", 25, "mouse", false);
+        string? Id(DeviceBattery device) => BatteryMonitor.IdentifyLogitech(device, "receiver", 1).SourceKey;
+        Assert.NotNull(Id(mouse));
+        Assert.Equal(Id(mouse), Id(mouse with { Level = 42, Charging = true }));
+        Assert.NotEqual(Id(mouse), Id(mouse with { Name = "G305" }));
+        Assert.NotEqual(Id(mouse), Id(mouse with { Kind = "keyboard" }));
+        Assert.NotEqual(Id(mouse), BatteryMonitor.IdentifyLogitech(mouse, "receiver", 2).SourceKey);
+    }
+
+    [Fact]
     public void QueryLogitechDevice_CachesTheFeatureIndexesAndTheNameBetweenReads()
     {
         var device = new FakeLogitechDevice();
@@ -1566,6 +1617,43 @@ public class BatteryTests
         var done = BatteryMonitor.LogitechSweep(state, indices, state.SweptTo, _ => BatteryMonitor.LogitechPingOutcome.Answer, () => false);
         Assert.Equal(4, done);
         Assert.Equal([1, 2, 3, 4], state.SweepFound);
+    }
+
+    [Fact]
+    public void BatteryScan_WaitsForEveryEnabledReaderEvenWhenTheResultIsEmpty()
+    {
+        using var monitor = new BatteryMonitor(Microsoft.Extensions.Logging.Abstractions.NullLogger<BatteryMonitor>.Instance);
+        Assert.Empty(monitor.Snapshot(individual: true));
+        Assert.False(monitor.Scanned);
+
+        var receiver = new TaskCompletionSource();
+        monitor.TrackFirstScan(Task.CompletedTask, null, receiver.Task);
+        Assert.False(monitor.Scanned);
+        receiver.SetResult();
+        Assert.True(monitor.Scanned);
+        Assert.Empty(monitor.Snapshot(individual: true));
+
+        // Later refreshes do not turn a completed empty scan back into a loading state.
+        monitor.TrackFirstScan(new TaskCompletionSource().Task);
+        Assert.True(monitor.Scanned);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void InitialBatteryScanWaitsForReceiverDiscoveryButStopsAfterThreePasses(bool completesOnSecondPass)
+    {
+        using var monitor = new BatteryMonitor(Microsoft.Extensions.Logging.Abstractions.NullLogger<BatteryMonitor>.Instance);
+        monitor.ObserveLogitechDiscovery(false);
+        monitor.TrackFirstScan(Task.CompletedTask);
+        Assert.False(monitor.Scanned);
+
+        monitor.ObserveLogitechDiscovery(completesOnSecondPass);
+        Assert.Equal(completesOnSecondPass, monitor.Scanned);
+        monitor.ObserveLogitechDiscovery(false);
+        Assert.True(monitor.Scanned);
+        monitor.ObserveLogitechDiscovery(false);
+        Assert.True(monitor.Scanned);
     }
 
     [Fact]

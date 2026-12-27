@@ -1206,8 +1206,10 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
 
       <div class="card" data-area="connections">
         <h3>Microsoft To Do</h3>
-        <p class="hint"><span>Microsoft Graph</span> · <code>Tasks.Read</code> · <a href="https://github.com/ersinkoc/phonebox/blob/main/docs/MICROSOFT-TODO.md" target="_blank" rel="noopener noreferrer">docs/MICROSOFT-TODO.md</a></p>
-        <p class="hint" data-i18n="todo.hint">Read-only access while the task board is visible.</p>
+        <p class="hint"><span>Microsoft Graph</span> · <code id="todoScope">Tasks.Read</code> · <a href="https://github.com/ersinkoc/phonebox/blob/main/docs/MICROSOFT-TODO.md" target="_blank" rel="noopener noreferrer">docs/MICROSOFT-TODO.md</a></p>
+        <div class="row"><label class="switch"><input id="todoWrite" type="checkbox" aria-labelledby="todoWriteLabel" disabled><span></span></label>
+          <span id="todoWriteLabel" data-i18n="todo.write">Allow paired panels to complete tasks</span></div>
+        <p class="hint" data-i18n="todo.hint">Read-only by default. Disconnect before changing this permission.</p>
         <div class="field"><label for="todoClient" data-i18n="s.discord.clientId">Client ID</label><input id="todoClient" autocomplete="off" spellcheck="false" maxlength="36"></div>
         <div class="row"><button type="button" class="btn sm" id="todoConnect" data-i18n="todo.connect">Connect</button>
           <button type="button" class="btn sm" id="todoDisconnect" data-i18n="todo.disconnect">Disconnect</button>
@@ -2398,6 +2400,7 @@ codex</pre>
 <script src="../panel/locale-zz-notify-sound-key.js"></script>
 <script src="../panel/locale-zz-eink-contrast.js"></script>
 <script src="../panel/locale-zz-quota-active-hours.js"></script>
+<script src="../panel/locale-zz-battery-gauge.js"></script>
 <script src="../panel/locale-zz-jira.js"></script>
 <script src="../panel/locale-zz-linear.js"></script>
 <script src="../panel/i18n.js"></script>
@@ -4409,8 +4412,9 @@ function outputEdit(w, stack, id) {
 function syncOutputPictureControls() {
   for (const el of document.querySelectorAll('[data-output-picture]')) el.disabled = !!saving;
 }
-function outputDeviceRow(check, name, value, edit, choose) {
-  const title = t('s.output.icon') + ' · ' + name;
+function devicePictureRow(check, title, value, edit, choose, { battery = false } = {}) {
+  const choices = battery ? [] : outputChoices;
+  const uploadUrl = battery ? '/api/settings/output-icon?battery=true' : '/api/settings/output-icon';
   const picker = h('div', { class: 'output-picker', hidden: true });
   const toggle = h('button', { class: 'btn sm', type: 'button', title, 'aria-label': title, 'aria-expanded': 'false',
     onclick: () => { picker.hidden = !picker.hidden; toggle.setAttribute('aria-expanded', String(!picker.hidden)); } });
@@ -4440,7 +4444,7 @@ function outputDeviceRow(check, name, value, edit, choose) {
       try {
         if (!current()) return;
         const headers = cfgVersion ? { 'X-Config-Version': cfgVersion } : {};
-        const res = await fetch('/api/settings/output-icon', { method: 'POST', headers, body: picture });
+        const res = await fetch(uploadUrl, { method: 'POST', headers, body: picture });
         const j = await res.json().catch(() => ({}));
         if (!current()) return;
         if (!res.ok || !/^[a-f0-9]{64}$/.test(j.id)) throw new Error(j.error || t('s.k.uploadFailed'));
@@ -4454,15 +4458,15 @@ function outputDeviceRow(check, name, value, edit, choose) {
   } });
   function render(current) {
     let preview = icon('image');
-    if (outputChoices.includes(current)) preview = emo(current);
+    if (choices.includes(current)) preview = emo(current);
     else if (typeof current === 'string' && /^[a-f0-9]{64}$/.test(current)) {
       preview = h('img', { alt: '', src: outputPreviews.get(current) || '/api/shortcuts/icon?output=true&id=' + current,
         onerror: (e) => e.target.replaceWith(icon('image')) });
     }
     toggle.replaceChildren(preview, icon('chevron-down'));
-    picker.replaceChildren(h('div', { class: 'opts' }, outputChoices.map((symbol) =>
+    picker.replaceChildren(choices.length ? h('div', { class: 'opts' }, choices.map((symbol) =>
       h('button', { type: 'button', class: 'icon-btn', title: symbol, 'aria-label': symbol, 'aria-pressed': String(symbol === current),
-        onclick: () => select(symbol) }, emo(symbol)))),
+        onclick: () => select(symbol) }, emo(symbol)))) : '',
       h('div', { class: 'row' }, file,
         h('button', { type: 'button', class: 'btn sm', 'data-output-picture': '', disabled: !!saving, onclick: () => file.click() }, t('s.k.upload') + '…'),
         h('button', { type: 'button', class: 'btn sm', disabled: !current, onclick: () => select(null) }, t('s.k.remove')),
@@ -4479,22 +4483,31 @@ function outputIconMap(widget) {
 
 // A slow upload can outlive its inspector. Never call the old stack editor's save callback: it would
 // write back its entire snapshot, undoing any card moves, removals or changes made in the meantime.
-function finishDetachedOutputUpload(page, output, stack, id, previous, next) {
-  const original = stack?.parent || output;
+function finishDetachedPictureUpload(page, owner, stack, id, previous, next) {
+  const original = stack?.parent || owner;
   if (!cfg.pages.includes(page)) return;
   // New widgets have no id until the first save.
   const widget = page.widgets.find(w => original.id ? w.id === original.id : w === original);
   if (!widget || widget.type !== original.type) return;
   const cards = stack && getStackItems(widget, stack.option);
   const target = stack ? cards.find(card => card.id === stack.cardId) : widget;
-  if (target?.type !== 'audio-outputs') return;
-  const icons = outputIconMap(target);
-  if (icons.get(id) !== previous) return; // a newer choice wins
-  icons.set(id, next);
+  if (target?.type !== owner.type) return;
+  let key, value;
+  if (target.type === 'batteries') {
+    if ((target.options?.picture || '') !== (previous || '')) return;
+    key = 'picture';
+    value = next;
+  } else {
+    const icons = outputIconMap(target);
+    if (icons.get(id) !== previous) return; // a newer choice wins
+    icons.set(id, next);
+    key = 'outputIcons';
+    value = Object.fromEntries(icons);
+  }
   if (stack) {
-    target.options = { ...target.options, outputIcons: Object.fromEntries(icons) };
+    target.options = { ...target.options, [key]: value };
     setWOpt(widget, stack.option.key, cards);
-  } else setWOpt(widget, 'outputIcons', Object.fromEntries(icons));
+  } else setWOpt(widget, key, value);
   if (curPage()?.widgets[selWidget] === widget) renderInspector();
 }
 
@@ -4505,6 +4518,69 @@ function nasServerType(w) {
   const s = want ? servers.find((x) => String(x.name || '').trim().toLowerCase() === want) : servers[0];
   return ['unraid', 'synology', 'proxmox'].includes(s?.type) ? s.type : 'truenas';
 }
+
+// Remember devices seen while Settings is open. Save only the identity and fallback label,
+// never a stale battery level. The panel phone has its own choice, separate from PC devices.
+const seenBatteries = new Map();
+function batteryDeviceField(label, selected, choose) {
+  const saved = typeof selected?.id === 'string' && selected.id && selected.name && selected.kind ? selected : null;
+  if (saved && !seenBatteries.has(saved.id)) seenBatteries.set(saved.id, saved);
+  const select = h('select', { 'aria-label': label, onchange: () => {
+    const device = seenBatteries.get(select.value);
+    choose(device || select.value);
+  } });
+  const fill = (live, anonymous = [], scanned = true) => {
+    const initial = saved ? saved.id : selected === 'phone' ? 'phone' : '';
+    const value = select.options.length ? select.value : initial;
+    const counts = new Map();
+    for (const { name } of seenBatteries.values()) counts.set(name, (counts.get(name) || 0) + 1);
+    const options = [...seenBatteries].map(([id, device]) => {
+      const duplicate = counts.get(device.name) > 1;
+      let text = device.name;
+      if (duplicate) {
+        text += ' · ' + device.id.slice(-6);
+        if (live?.has(id)) text += ' · ' + live.get(id) + '%';
+      }
+      if (scanned && live && !live.has(id)) text += ' (' + t('s.js.unavailable') + ')';
+      return h('option', { value: id }, text);
+    });
+    // A name, level or scan position cannot pin an anonymous reading to one physical device.
+    for (const name of anonymous) {
+      options.push(h('option', { disabled: true, value: '' }, name + ' (' + t('s.js.unavailable') + ')'));
+    }
+    select.replaceChildren(h('option', { value: '' }, t('s.batteries.choose')),
+      h('option', { value: 'phone' }, window.PhoneBoxI18n.tp('This phone')), ...options);
+    select.value = value;
+  };
+  const refresh = h('button', { type: 'button', class: 'btn sm', onclick: () => load() }, t('s.js.refresh'));
+  let retry;
+  async function load(attempt = 0) {
+    clearTimeout(retry);
+    refresh.disabled = true;
+    try {
+      const res = await fetch('/api/batteries?individual=true');
+      const { devices, scanned } = res.ok ? await res.json() : {};
+      if (!Array.isArray(devices)) return fill(null);
+      const live = new Map(), anonymous = [];
+      for (const { id, name, kind, level } of devices) {
+        if (typeof id !== 'string' || !id) { anonymous.push(name); continue; }
+        seenBatteries.set(id, { id, name, kind });
+        live.set(id, level);
+      }
+      fill(live, anonymous, scanned);
+      // Give an initial scan time to finish without polling a closed editor or retrying indefinitely.
+      // Back off after ten seconds to cover two more regular receiver polls.
+      if (scanned === false && attempt < 20) {
+        retry = setTimeout(() => { if (select.isConnected) load(attempt + 1); }, attempt < 10 ? 1000 : 5000);
+      }
+    } catch (_) { fill(null); }
+    finally { refresh.disabled = false; }
+  }
+  fill(null);
+  load();
+  return h('div', { class: 'row', style: { gap: '8px' } }, select, refresh);
+}
+
 function optionField(w, o, onValChange, stack) {
   const field = buildOptionField(w, o, onValChange, stack);
   field.dataset.inspectorField = stack ? 'card:' + o.key : 'option:' + o.key;
@@ -4849,6 +4925,16 @@ function buildOptionField(w, o, onValChange, stack) {
       load();
       return field(h('div', { class: 'row', style: { gap: '8px' } }, select, h('button', { class: 'btn sm', onclick: load }, t('s.js.refresh'))));
     }
+    case 'battery-device':
+      return field(batteryDeviceField(label, v, value => set(o.key, value)));
+    case 'battery-picture': {
+      const page = curPage();
+      const row = devicePictureRow(h('span', {}, label), label, v, outputEdit(w, stack, o.key), (next, replaced, previous) => {
+        if (replaced) return finishDetachedPictureUpload(page, w, stack, o.key, previous, next);
+        set(o.key, next || '');
+      }, { battery: true });
+      return h('div', { class: 'field' }, row);
+    }
     case 'device-list': {
       // The audio devices of the option's direction (o.group): the ticked ones are the only ones the widget shows,
       // and none ticked shows them all.
@@ -4870,8 +4956,8 @@ function buildOptionField(w, o, onValChange, stack) {
         const live = new Set((items || []).map((item) => item.id));
         devices = items;
         const icons = outputs ? outputIconMap(w) : new Map();
-        const deviceRow = (id, text) => outputs ? outputDeviceRow(check(id, text), text, icons.get(id), outputEdit(w, stack, id), (next, replaced, previous) => {
-          if (!list.isConnected) return finishDetachedOutputUpload(page, w, stack, id, previous, next);
+        const deviceRow = (id, text) => outputs ? devicePictureRow(check(id, text), t('s.output.icon') + ' · ' + text, icons.get(id), outputEdit(w, stack, id), (next, replaced, previous) => {
+          if (!list.isConnected) return finishDetachedPictureUpload(page, w, stack, id, previous, next);
           const updated = outputIconMap(w);
           if (replaced && updated.get(id) !== previous) return;
           if (next) updated.set(id, next); else updated.delete(id);
@@ -6429,12 +6515,18 @@ $('mqttPassword').oninput = () => {
 };
 $('mqttPasswordRemove').onclick = () => { markRemoving(cfg.mqtt); cfg.mqtt.password = ''; $('mqttPassword').value = ''; renderMqtt(); changed(); };
 // Only the one-time user code is displayed. Closing Settings stops device-code polling.
-let todoRun = 0;
+let todoRun = 0, todoConnected = false;
+function todoScope() {
+  $('todoScope').textContent = $('todoWrite').checked ? 'Tasks.ReadWrite' : 'Tasks.Read';
+}
+$('todoWrite').onchange = todoScope;
 async function todoAccount(action, attempt) {
   const run = ++todoRun;
   const status = $('todoStatus'), code = $('todoCode');
-  const suffix = action === 'connect' ? '?client=' + encodeURIComponent($('todoClient').value.trim())
+  const write = $('todoWrite');
+  const suffix = action === 'connect' ? '?client=' + encodeURIComponent($('todoClient').value.trim()) + (write.checked ? '&write=true' : '')
     : action === 'poll' ? '?attempt=' + encodeURIComponent(attempt) : '';
+  write.disabled = true;
   $('todoConnect').disabled = true;
   if (action !== 'poll') code.hidden = true;
   try {
@@ -6451,6 +6543,9 @@ async function todoAccount(action, attempt) {
       setTimeout(() => { if (run === todoRun) todoAccount('poll', result.attempt || attempt); }, result.interval * 1000);
       return;
     }
+    todoConnected = !!result.connected;
+    write.checked = todoConnected && result.write === true;
+    todoScope();
     status.textContent = t(result.connected ? 's.cd.connected' : 's.cd.disconnected');
   } catch {
     if (run !== todoRun) return;
@@ -6458,7 +6553,8 @@ async function todoAccount(action, attempt) {
   }
   code.hidden = true;
   code.querySelector('strong').textContent = '';
-  $('todoConnect').disabled = false;
+  write.disabled = todoConnected;
+  $('todoConnect').disabled = todoConnected;
 }
 $('todoConnect').onclick = () => todoAccount('connect');
 $('todoDisconnect').onclick = () => todoAccount('disconnect');
@@ -10142,7 +10238,7 @@ function renderLhmSetup() {
   if (Number.isInteger(port) && port >= 1 && port <= 65535) $('lhmSetup').textContent = t('s.lhm.setup', { port });
 }
 // tc() with {name} placeholders filled in after the lookup; a declaration so code above may call it too
-function tcv(s, vars) { return Object.entries(vars).reduce((r, [k, v]) => r.split(`{${k}}`).join(String(v)), tc(s)); }
+function tcv(s, vars) { return tc(s).replace(/\{([^{}]+)\}/g, (m, k) => Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m); } // one pass, as in i18n.js translate(): a value is never re-scanned for placeholders
 
 /** The catalog ships English names, descriptions and option labels; translate a copy so every render site
  *  keeps working unchanged. The English original stays in catalogRaw for the next language switch. */

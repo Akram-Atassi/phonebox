@@ -7,18 +7,24 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace PhoneBox.Agent;
 
-/// <summary>Read-only Microsoft source for Task board. Only a visible board asks for data.
+/// <summary>Microsoft source (read-only by default) for Task board. Only a visible board asks for data.
 /// Desktop Settings drives device authorization. Only the protected refresh token survives a restart.</summary>
 internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpClient http, TimeProvider clock) : IDisposable
 {
     private const string Authority = "https://login.microsoftonline.com/common/oauth2/v2.0/";
     private const string Lists = "https://graph.microsoft.com/v1.0/me/todo/lists";
-    private const string Scope = "offline_access Tasks.Read";
+    private static string Scope(bool write) => write ? "offline_access Tasks.ReadWrite" : "offline_access Tasks.Read";
     // An owner registration could supply a default here. A user's own app always takes precedence.
     private static readonly Guid? DefaultClientId = null;
-    private sealed record Login(Guid Client, string Refresh);
-    private sealed record Pending(Guid Client, Guid Attempt, string Code, DateTimeOffset Until, int Interval);
-    internal sealed record Card(string Name, string List, DateOnly? Date, bool Star, bool Done, string? Completed);
+    private sealed record Login(Guid Client, string Refresh, bool Write = false);
+    private sealed record Pending(Guid Client, Guid Attempt, string Code, DateTimeOffset Until, int Interval, bool Write);
+    internal sealed record Card(string Name, string List, DateOnly? Date, bool Star, bool Done, string? Completed)
+    {
+        internal string? ListId { get; init; }
+        internal string? TaskId { get; init; }
+        internal Guid? Handle { get; init; }
+    }
+
     internal static void ConfigureProtection(IServiceCollection services) =>
         services.AddDataProtection().SetApplicationName("PhoneBox");
 
@@ -38,6 +44,14 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
     // Only desktop sign-in uses gate. Never hold state across a network wait.
     private readonly object state = new();
     private CancellationTokenSource? refresh;
+    private readonly SemaphoreSlim renewal = new(1);
+    // A task keeps its handle across reads, so a tick on another board still finds it, and gets a new one with each start of
+    // the agent. Its due date is part of it: a repeating task that was ticked elsewhere is another task on its next day, and an
+    // old row must not tick that one. It is a keyed hash: Graph's own ids stay on this computer. A write in progress belongs to the Graph task.
+    private static readonly byte[] HandleKey = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+    private static Guid HandleOf(string list, string task, string? due) => new(System.Security.Cryptography.HMACSHA256.HashData(
+        HandleKey, JsonSerializer.SerializeToUtf8Bytes(new[] { list, task, due })).AsSpan(0, 16));
+    private readonly Dictionary<(string List, string Task), CancellationTokenSource> completing = new();
     private Task reading = Task.CompletedTask;
     private Pending? pending;
     private DateTimeOffset nextPoll, renew;
@@ -59,6 +73,8 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
 
     private void Clear()
     {
+        foreach (var operation in completing.Values) _ = operation.CancelAsync();
+        completing.Clear();
         if (refresh != null) _ = refresh.CancelAsync();
         refresh = null;
         reading = Task.CompletedTask;
@@ -90,23 +106,29 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
         return await response.Content.ReadFromJsonAsync<JsonNode>(ct) ?? throw new InvalidDataException();
     }
 
-    private void Accept(Guid client, JsonNode token, string? previous = null)
+    private void Accept(Guid client, JsonNode token, bool write, string? previous = null)
     {
         var refresh = (string?)token["refresh_token"] ?? previous;
         var bearer = (string?)token["access_token"];
         if (string.IsNullOrEmpty(refresh) || string.IsNullOrEmpty(bearer)) throw new InvalidDataException();
-        if (refresh != previous || OperatingSystem.IsWindows()) Save(new Login(client, refresh));
+        if (write && ((string?)token["scope"])?.Split(' ').Contains("Tasks.ReadWrite", StringComparer.OrdinalIgnoreCase) != true)
+            throw new InvalidDataException();
+        if (refresh != previous || OperatingSystem.IsWindows()) Save(new Login(client, refresh, write));
         // Refreshing the existing account must not cancel another sign-in awaiting confirmation.
         access = bearer;
         renew = Now.AddSeconds(((int?)token["expires_in"] ?? 60) - 60);
     }
 
     // Settings receives the short user code once. The device code and both tokens stay private.
-    internal async Task<IResult> Account(string action, Guid? client, Guid? attempt, CancellationToken ct)
+    internal async Task<IResult> Account(string action, Guid? client, Guid? attempt, CancellationToken ct, bool write = false)
     {
         if (action == "status")
         {
-            lock (state) return Results.Json(new { connected = SavedLogin() != null });
+            lock (state)
+            {
+                var login = SavedLogin();
+                return Results.Json(new { connected = login != null, write = login?.Write == true });
+            }
         }
         await gate.WaitAsync(ct);
         try
@@ -122,12 +144,12 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
             }
             if (action == "connect" && (client ?? DefaultClientId) is Guid id && id != Guid.Empty)
             {
-                var result = await Identity("devicecode", new() { ["client_id"] = id.ToString(), ["scope"] = Scope }, ct);
+                var result = await Identity("devicecode", new() { ["client_id"] = id.ToString(), ["scope"] = Scope(write) }, ct);
                 var userCode = (string?)result["user_code"];
                 var code = (string?)result["device_code"];
                 if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(userCode)) return Results.BadRequest();
                 pending = new(id, Guid.NewGuid(), code, Now.AddSeconds((int)result["expires_in"]!),
-                    Math.Max(5, (int?)result["interval"] ?? 5));
+                    Math.Max(5, (int?)result["interval"] ?? 5), write);
                 nextPoll = Now.AddSeconds(pending.Interval);
                 return Results.Json(new { userCode, attempt = pending.Attempt, interval = pending.Interval });
             }
@@ -153,9 +175,9 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
             lock (state)
             {
                 Clear();
-                Accept(p.Client, token);
+                Accept(p.Client, token, p.Write);
             }
-            return Results.Json(new { connected = true });
+            return Results.Json(new { connected = true, write = p.Write });
         }
         catch (Exception) { return Results.StatusCode(502); } // Never relay identity errors or credentials.
         finally { gate.Release(); }
@@ -190,7 +212,7 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
         return board?.Str("source") == "todo" ? board.Str("view") ?? "all" : null;
     }
 
-    internal async Task<IResult> Panel(Func<string?> view, CancellationToken ct)
+    internal async Task<IResult> Panel(Func<string?> view, CancellationToken ct, bool force = false)
     {
         // Serialize token renewal, but fetch completed history only for a requesting Completed board.
         while (true)
@@ -202,18 +224,23 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
             {
                 if (SavedLogin() is not { } login) return Results.Json(new { enabled = false });
                 var cache = selected == "completed" ? finished : open;
-                if (Now < cache.NextRead)
+                // Consume a manual request once, including when we join an in-flight read.
+                // A failed read has no cards: leave its retry deadline in place.
+                if (force && cache.Cards != null) cache.NextRead = default;
+                force = false;
+                var remaining = cache.NextRead - Now;
+                if (remaining > TimeSpan.Zero)
                 {
                     if (cache.Cards == null) return Results.StatusCode(503);
                     var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
                     var shown = Filter(cache.Cards, selected, today).Take(200)
-                        .Select(c => new { name = c.Name, list = c.List, date = c.Date, star = c.Star, done = c.Done });
-                    return Results.Json(new { enabled = true, snapshot = new { connected = true, cards = shown } });
+                        .Select(c => new { name = c.Name, list = c.List, date = c.Date, star = c.Star, done = c.Done, task = login.Write ? c.Handle : null });
+                    return Results.Json(new { enabled = true, refreshInMs = (int)Math.Ceiling(remaining.TotalMilliseconds), snapshot = new { connected = true, cards = shown } });
                 }
                 if (refresh == null)
                 {
                     refresh = new(TimeSpan.FromMinutes(2), clock);
-                    reading = Refresh(view, refresh, cache, login);
+                    reading = Refresh(view, refresh, cache);
                 }
                 work = reading;
             }
@@ -222,7 +249,107 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
         }
     }
 
-    private async Task Refresh(Func<string?> view, CancellationTokenSource job, Cache cache, Login login)
+    // Reads and ticks share a token. Only one caller rotates the saved grant at a time.
+    private async Task<(string Token, bool Write)?> Bearer(bool write, CancellationToken ct)
+    {
+        await renewal.WaitAsync(ct);
+        try
+        {
+            Login login;
+            lock (state)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (SavedLogin() is not { } current || (write && !current.Write)) return null;
+                if (access != null && Now < renew) return (access, current.Write);
+                login = current;
+            }
+            var token = await Identity("token", new()
+            {
+                ["client_id"] = login.Client.ToString(), ["grant_type"] = "refresh_token",
+                ["refresh_token"] = login.Refresh, ["scope"] = Scope(login.Write)
+            }, ct);
+            lock (state)
+            {
+                // Disconnect and account replacement cancel all registered reads and writes.
+                ct.ThrowIfCancellationRequested();
+                if ((string?)token["error"] == "invalid_grant")
+                {
+                    File.Delete(file);
+                    access = null;
+                    return null;
+                }
+                Accept(login.Client, token, login.Write, login.Refresh);
+                return (access!, login.Write);
+            }
+        }
+        finally { renewal.Release(); }
+    }
+
+    // Only the opaque handle leaves the computer. Resolve it against this board's current 200 rows.
+    internal async Task<IResult> Complete(Func<string?> view, Guid task, CancellationToken ct)
+    {
+        if (view() is not { } selected || selected == "completed") return Results.NotFound();
+        var sent = false;
+        var accepted = false;
+        Card card;
+        (string List, string Task) key;
+        CancellationTokenSource operation;
+        lock (state)
+        {
+            if (SavedLogin()?.Write != true) return Results.NotFound();
+            if (open.Cards == null || Now >= open.NextRead) return Results.Conflict();
+            var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+            var found = Filter(open.Cards, selected, today).Take(200).FirstOrDefault(c => c.Handle == task);
+            if (found == null) return Results.NotFound();
+            key = (found.ListId!, found.TaskId!);
+            if (completing.ContainsKey(key)) return Results.Conflict();
+            card = found;
+            completing[key] = operation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        }
+        try
+        {
+            if (await Bearer(true, operation.Token) is not { } bearer || view() != selected) return Results.NotFound();
+            lock (state)
+            {
+                operation.Token.ThrowIfCancellationRequested();
+                if (open.Cards == null || !open.Cards.Contains(card) || Now >= open.NextRead) return Results.Conflict();
+            }
+            var url = Lists + "/" + Uri.EscapeDataString(key.List) + "/tasks/" + Uri.EscapeDataString(key.Task);
+            using var request = new HttpRequestMessage(HttpMethod.Patch, url)
+            {
+                Content = JsonContent.Create(new { status = "completed" })
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer.Token);
+            sent = true;
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, operation.Token);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                lock (state) { if (access == bearer.Token) access = null; }
+            }
+            response.EnsureSuccessStatusCode();
+            accepted = true;
+            return Results.Json(new { ok = true });
+        }
+        catch (Exception) { return Results.StatusCode(502); }
+        finally
+        {
+            lock (state)
+            {
+                if (completing.TryGetValue(key, out var current) && current == operation)
+                {
+                    completing.Remove(key);
+                    // Keep other checkboxes usable. A lost answer or a concurrent refresh needs a fresh read.
+                    if (accepted && open.Cards != null && open.Cards.Contains(card) && Now < open.NextRead)
+                        open.Cards = open.Cards.Where(c => (c.ListId, c.TaskId) != key).ToArray();
+                    else if (sent) open = new(false);
+                    if (sent) finished = new(true);
+                }
+                operation.Dispose();
+            }
+        }
+    }
+
+    private async Task Refresh(Func<string?> view, CancellationTokenSource job, Cache cache)
     {
         await Task.Yield();
         var ct = job.Token;
@@ -230,42 +357,15 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
         try
         {
             if (!Active()) return;
-            string? bearer;
-            lock (state)
-            {
-                if (refresh != job) return;
-                ct.ThrowIfCancellationRequested();
-                bearer = Now >= renew ? null : access;
-            }
-            if (bearer == null)
-            {
-                var token = await Identity("token", new()
-                {
-                    ["client_id"] = login.Client.ToString(), ["grant_type"] = "refresh_token",
-                    ["refresh_token"] = login.Refresh, ["scope"] = Scope
-                }, ct);
-                lock (state)
-                {
-                    if (refresh != job) return;
-                    ct.ThrowIfCancellationRequested();
-                    if ((string?)token["error"] == "invalid_grant")
-                    {
-                        File.Delete(file);
-                        access = null;
-                        return;
-                    }
-                    Accept(login.Client, token, login.Refresh);
-                    bearer = access;
-                }
-            }
-            var result = await Read(http, bearer!, ct, Active, cache.Completed);
+            if (await Bearer(false, ct) is not { } bearer) return;
+            var result = await Read(http, bearer.Token, ct, Active, cache.Completed, bearer.Write);
             if (!Active()) return;
             lock (state)
             {
                 if (refresh != job) return;
                 ct.ThrowIfCancellationRequested();
                 cache.Cards = result;
-                cache.NextRead = Now.AddMinutes(5);
+                cache.NextRead = Now.AddMinutes(1);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && !Active()) { }
@@ -303,7 +403,7 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
         })).OrderBy(t => t.Date ?? DateOnly.MaxValue).ThenByDescending(t => t.Star);
     }
 
-    internal static async Task<Card[]> Read(HttpClient client, string token, CancellationToken ct, Func<bool>? active = null, bool completed = false)
+    internal static async Task<Card[]> Read(HttpClient client, string token, CancellationToken ct, Func<bool>? active = null, bool completed = false, bool write = false)
     {
         async Task<List<T>> Pages<T>(string path, Func<JsonNode, T> project, string query = "", int limit = int.MaxValue)
         {
@@ -344,10 +444,16 @@ internal sealed class MicrosoftTodo(string file, IDataProtector protector, HttpC
                 Card Project(JsonNode r)
                 {
                     var due = ((string?)r["dueDateTime"]?["dateTime"])?.Split('T')[0];
+                    var taskId = (string?)r["id"];
+                    var editable = write && !completed && !string.IsNullOrEmpty(taskId) && taskId is not ("." or "..");
                     return new Card((string?)r["title"] ?? "", source.Name,
                         DateOnly.TryParseExact(due, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null,
                         (string?)r["importance"] == "high", (string?)r["status"] == "completed",
-                        (string?)r["completedDateTime"]?["dateTime"]);
+                        (string?)r["completedDateTime"]?["dateTime"])
+                    {
+                        ListId = editable ? source.Id : null, TaskId = editable ? taskId : null,
+                        Handle = editable ? HandleOf(source.Id, taskId!, due) : null
+                    };
                 }
 
                 // No list can contribute more than 200 entries to the global newest 200.

@@ -1,0 +1,28 @@
+// Device batteries: single-device layout (#2037).
+window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData || {}, {
+  "en": { "catalog": { "One device": "One device", "Battery device": "Battery device", "Device picture": "Device picture" }, "strings": { "s.batteries.choose": "Choose a device" } },
+  "tr": { "catalog": { "One device": "Tek cihaz", "Battery device": "Cihaz", "Device picture": "Cihaz resmi" }, "strings": { "s.batteries.choose": "Bir cihaz seçin" } },
+  "de": { "catalog": { "One device": "Einzelnes Gerät", "Battery device": "Gerät", "Device picture": "Gerätebild" }, "strings": { "s.batteries.choose": "Gerät auswählen" } },
+  "fr": { "catalog": { "One device": "Un seul appareil", "Battery device": "Appareil", "Device picture": "Image de l’appareil" }, "strings": { "s.batteries.choose": "Choisir un appareil" } },
+  "es": { "catalog": { "One device": "Un solo dispositivo", "Battery device": "Dispositivo", "Device picture": "Imagen del dispositivo" }, "strings": { "s.batteries.choose": "Elige un dispositivo" } },
+  "it": { "catalog": { "One device": "Un solo dispositivo", "Battery device": "Dispositivo", "Device picture": "Immagine del dispositivo" }, "strings": { "s.batteries.choose": "Scegli un dispositivo" } },
+  "pt": { "catalog": { "One device": "Um dispositivo", "Battery device": "Dispositivo", "Device picture": "Imagem do dispositivo" }, "strings": { "s.batteries.choose": "Escolha um dispositivo" } },
+  "pt-BR": { "catalog": { "One device": "Um dispositivo", "Battery device": "Dispositivo", "Device picture": "Imagem do dispositivo" }, "strings": { "s.batteries.choose": "Escolha um dispositivo" } },
+  "ro": { "catalog": { "One device": "Un singur dispozitiv", "Battery device": "Dispozitiv", "Device picture": "Imaginea dispozitivului" }, "strings": { "s.batteries.choose": "Alege un dispozitiv" } },
+  "nl": { "catalog": { "One device": "Eén apparaat", "Battery device": "Apparaat", "Device picture": "Apparaatafbeelding" }, "strings": { "s.batteries.choose": "Kies een apparaat" } },
+  "pl": { "catalog": { "One device": "Jedno urządzenie", "Battery device": "Urządzenie", "Device picture": "Zdjęcie urządzenia" }, "strings": { "s.batteries.choose": "Wybierz urządzenie" } },
+  "ru": { "catalog": { "One device": "Одно устройство", "Battery device": "Устройство", "Device picture": "Изображение устройства" }, "strings": { "s.batteries.choose": "Выберите устройство" } },
+  "el": { "catalog": { "One device": "Μία συσκευή", "Battery device": "Συσκευή", "Device picture": "Εικόνα συσκευής" }, "strings": { "s.batteries.choose": "Επιλέξτε συσκευή" } },
+  "vi": { "catalog": { "One device": "Một thiết bị", "Battery device": "Thiết bị", "Device picture": "Hình ảnh thiết bị" }, "strings": { "s.batteries.choose": "Chọn thiết bị" } },
+  "zh": { "catalog": { "One device": "单个设备", "Battery device": "设备", "Device picture": "设备图片" }, "strings": { "s.batteries.choose": "选择设备" } },
+  "ja": { "catalog": { "One device": "1 台のデバイス", "Battery device": "デバイス", "Device picture": "デバイスの画像" }, "strings": { "s.batteries.choose": "デバイスを選択" } },
+  "ko": { "catalog": { "One device": "기기 한 대", "Battery device": "기기", "Device picture": "기기 이미지" }, "strings": { "s.batteries.choose": "기기 선택" } },
+  "id": { "catalog": { "One device": "Satu perangkat", "Battery device": "Perangkat", "Device picture": "Gambar perangkat" }, "strings": { "s.batteries.choose": "Pilih perangkat" } },
+  "th": { "catalog": { "One device": "อุปกรณ์เครื่องเดียว", "Battery device": "อุปกรณ์", "Device picture": "รูปอุปกรณ์" }, "strings": { "s.batteries.choose": "เลือกอุปกรณ์" } },
+  "uk": { "catalog": { "One device": "Один пристрій", "Battery device": "Пристрій", "Device picture": "Зображення пристрою" }, "strings": { "s.batteries.choose": "Виберіть пристрій" } },
+  "hi": { "catalog": { "One device": "एक डिवाइस", "Battery device": "डिवाइस", "Device picture": "डिवाइस की तस्वीर" }, "strings": { "s.batteries.choose": "डिवाइस चुनें" } },
+  "cs": { "catalog": { "One device": "Jedno zařízení", "Battery device": "Zařízení", "Device picture": "Obrázek zařízení" }, "strings": { "s.batteries.choose": "Vyberte zařízení" } },
+  "ar": { "catalog": { "One device": "جهاز واحد", "Battery device": "الجهاز", "Device picture": "صورة الجهاز" }, "strings": { "s.batteries.choose": "اختر جهازًا" } },
+  "fa": { "catalog": { "One device": "یک دستگاه", "Battery device": "دستگاه", "Device picture": "تصویر دستگاه" }, "strings": { "s.batteries.choose": "یک دستگاه انتخاب کنید" } },
+  "zh-Hant": { "catalog": { "One device": "單一裝置", "Battery device": "裝置", "Device picture": "裝置圖片" }, "strings": { "s.batteries.choose": "選擇裝置" } }
+}));
