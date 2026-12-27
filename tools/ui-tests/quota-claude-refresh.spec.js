@@ -72,6 +72,23 @@ test('a tap asks once, spins until the answer and then goes', async ({ page }) =
   await expect(page.locator('.q-err')).toHaveCount(0);
 });
 
+test('an answer that was asked for before the refresh does not undo it', async ({ page }) => {
+  await load(page, [card('claude', { error: EXPIRED })]);
+  await page.evaluate(async (old) => {
+    const { loadQuotas } = await import('/panel/main.js');
+    const answers = window.fetch;
+    window.fetch = (url, opts) => String(url).includes('/api/quotas?')
+      ? new Promise((ok) => { window.late = () => ok(Response.json({ providers: old })); }) : answers(url, opts);
+    window.read = loadQuotas();
+  }, [card('claude', { error: EXPIRED })]);
+  await button(page).click();
+  await page.evaluate((c) => window.answer([c]), card('claude', { updatedAt: Date.now() }));
+  await expect(button(page)).toHaveCount(0);
+  await page.evaluate(async () => { window.late(); await window.read; });
+  await expect(page.locator('.q-err')).toHaveCount(0);
+  await expect(button(page)).toHaveCount(0);
+});
+
 test('a refresh that fails keeps the card and gives the button back', async ({ page }) => {
   await load(page, [card('claude', { error: EXPIRED })]);
   await button(page).click();

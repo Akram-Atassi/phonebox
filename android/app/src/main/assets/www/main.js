@@ -6389,10 +6389,25 @@ export async function loadCalendar() {
   } catch (_) {}
 }
 
+let quotaReads = 0; // answers of the refresh button; one that was asked for before the last of them is older
 export async function loadQuotas() {
+  const mine = quotaReads;
   // marked as the panel's: the agent reads Claude for what the panel shows, not because the panel asks (the settings page
   // and scripts ask unmarked)
-  try { D.quotas = await api('/quotas?panel=1'); emit('quotas'); } catch (_) {}
+  try {
+    const quotas = await api('/quotas?panel=1');
+    if (mine !== quotaReads) return;
+    D.quotas = quotas;
+    emit('quotas');
+  } catch (_) {}
+}
+/** The refresh button on a Claude card: the agent looks at the sign-in and the usage now. The card keeps what it shows on a failure. */
+export async function refreshQuotas() {
+  try {
+    const quotas = await api('/quotas/refresh', 'POST', 25_000);
+    quotaReads++;
+    D.quotas = quotas;
+  } catch (_) {}
 }
 
 let llamaSwapEpoch = 0;

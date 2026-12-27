@@ -488,6 +488,22 @@ public sealed class ClaudeQuotaScheduleTests : IDisposable
     }
 
     [Fact]
+    public async Task ARefreshDuringARetryAfterSeesThatTheSignInEnded()
+    {
+        SignIn("token-1", _t0 + 7_200_000);
+        _api.Respond(HttpStatusCode.TooManyRequests, "{}", 600);
+        var agent = AgentWithWork(Path.Combine(_dir, "missing"));
+        await agent.ClaudeReadTickAsync(_t0, default);
+        File.WriteAllText(Creds, """{"claudeAiOauth":{"accessToken":"token-2","expiresAt":1,"refreshTokenExpiresAt":1,"subscriptionType":"max"}}""");
+        await agent.ClaudeReadTickAsync(_t0 + 10_000, default);
+        Assert.NotEqual(QuotaMonitor.SignInEnded, Claude(agent).Error); // on its own it looks again when the wait is over
+        _ = agent.ReadClaudeAgain();
+        await agent.ClaudeReadTickAsync(_t0 + 20_000, default);
+        Assert.Equal(QuotaMonitor.SignInEnded, Claude(agent).Error);
+        Assert.Equal(1, _api.Calls);
+    }
+
+    [Fact]
     public async Task ARefreshNeverSendsAnExpiredToken()
     {
         SignIn("old", _t0 - Minute);

@@ -439,7 +439,8 @@ app keeps its own sign-in to itself, so with only the desktop app the widget sho
 still show up in the Sessions widget. A Claude card whose numbers are more than 5 minutes old, or that shows an error, has a
 **↻**: a tap reads the sign-in and the usage again now. It never asks Anthropic sooner than the waits under
 [Claude quota](#security--privacy) allow, and it does not renew the sign-in. When the card says to sign in to the
-Claude Code CLI again, the sign-in itself has ended: run `claude` and sign in.
+Claude Code CLI again, the sign-in itself has ended: run `claude` and sign in. For an account
+with a folder of its own, run it with `CLAUDE_CONFIG_DIR` set to that folder.
 
 **Grok quotas** need the Grok CLI sign-in (`grok login`). PhoneBox reads `~/.grok/auth.json`
 (`GROK_HOME` overrides that folder) only while an enabled page shows Grok quotas (a Quotas, CodexBar or Quota ring

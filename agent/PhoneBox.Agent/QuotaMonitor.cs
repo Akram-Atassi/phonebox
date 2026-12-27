@@ -954,7 +954,8 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         // a resumed VM) would otherwise hold it up for as long as it moved: no wait is longer than ClaudeMaxWaitMs.
         if (_claudeNextAt - nowMs > ClaudeMaxWaitMs) _claudeNextAt = nowMs + ClaudeMaxWaitMs;
         if (_claudeCredsReadAt > nowMs) _claudeCredsReadAt = 0;
-        if (_claudeAwaitingToken ? nowMs - _claudeCredsReadAt < ClaudeTokenRecheckMs : nowMs < _claudeNextAt) return;
+        // 0 is a tap on the refresh button: the sign-in is read, and whether a request is due is judged below as always
+        if (_claudeCredsReadAt != 0 && (_claudeAwaitingToken ? nowMs - _claudeCredsReadAt < ClaudeTokenRecheckMs : nowMs < _claudeNextAt)) return;
         _claudeCredsReadAt = nowMs;
         var started = ClaudeClock.GetTimestamp(); // the reads below (the Keychain, the shared files) take time too
 
