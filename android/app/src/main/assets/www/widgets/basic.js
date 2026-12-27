@@ -1070,7 +1070,10 @@ W.chart = {
     const isNet = keys.every((k) => k === 'down' || k === 'up');
     const floor = networkScaleFloor(o.netMinKBps);
     const hideTitle = o.hideTitle === true;
-    const label = single ? metricLabel(single, 'name') : isNet ? tp('Network') : keys.map((k) => metricLabel(metrics[k], 'name')).join(' · ');
+    // a title of your own (#2617): with several chart widgets for different drives or sensors the metric names
+    // alone do not say which is which, so the typed title replaces the computed label; empty keeps it
+    const ownTitle = typeof o.title === 'string' && o.title.trim() ? o.title : '';
+    const label = ownTitle || (single ? metricLabel(single, 'name') : isNet ? tp('Network') : keys.map((k) => metricLabel(metrics[k], 'name')).join(' · '));
     box.style.setProperty('--c', color((single || metrics[keys[0]]).color));
     const head = hideTitle ? null : h('div', 's-head', h('span', 's-label', label), h('span', 's-name', ''));
     const main = h('div', 's-main');

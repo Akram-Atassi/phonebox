@@ -238,8 +238,11 @@ test('a favourite is saved after a settings read that overtook the save before i
     [...document.querySelectorAll('.dc-block')].find((b) => b.textContent.includes('Work')).querySelector('.dc-headrow > .dc-star').click();
     const until = Date.now() + 8000;
     while (Date.now() < until && (!window.__statuses.length || room()?.disabled)) await new Promise((r) => setTimeout(r, 5));
-    if (!room()) document.querySelector('.dc-favbtn').click(); // the settings read again redrew the widget, out of its edit mode
-    room().click();
+    // the settings read again redraws the widget, out of its edit mode; for a moment neither button is there
+    const appears = async (find) => { while (Date.now() < until && !find()) await new Promise((r) => setTimeout(r, 5)); return find(); };
+    await appears(() => room() || document.querySelector('.dc-favbtn'));
+    if (!room()) document.querySelector('.dc-favbtn').click();
+    (await appears(room)).click();
   });
   await expect.poll(() => page.evaluate(() => window.__statuses)).toEqual([200, 200]);
 });

@@ -1414,6 +1414,39 @@ there is no one command to list. Recording is a start and a stop, so it needs a 
 silencing notifications is done with the client of your notification daemon (`swaync-client`, `dunstctl`, `makoctl`).
 Look up the command in that tool's own documentation and put it in a key the same way.
 
+## Saving the last seconds of a game or the screen
+
+A recorder that keeps the last seconds in memory can write them to a file when something good has just happened. PhoneBox
+doesn't record anything itself: you start the recorder, and a key on the phone tells it to save.
+
+**Windows, with the Xbox Game Bar.** Turn on its background recording in the Windows settings (*Gaming › Captures*, the
+option to record what happened). Then add a **Press keys** key in PhoneBox with `win+alt+g`, the Game Bar's own
+shortcut for the last 30 seconds. The length is set in the Game Bar. It records games and apps, but not the desktop or the
+File Explorer.
+
+**Linux, with [GPU Screen Recorder](https://git.dec05eba.com/gpu-screen-recorder/about/).** Start it in replay mode, for
+example with the last 30 seconds of the screen and the computer's sound, saved in an existing folder:
+
+```sh
+gpu-screen-recorder -w portal -c mp4 -f 60 -r 30 -a default_output -o "$HOME/Videos"
+```
+
+`-w portal` asks which screen to record. Then add a key that sends it the signal to save:
+
+| Key | Command | Arguments |
+|---|---|---|
+| Save the last seconds | `pkill` | `-SIGUSR1 -f ^gpu-screen-recorder` |
+| About the last 10 seconds | `pkill` | `-SIGRTMIN+1 -f ^gpu-screen-recorder` |
+
+The recorder goes on after a save. Write the arguments without quotation marks. The key does nothing while the
+recorder isn't running, and the phone doesn't tell you so. Wait a moment after starting the recorder: a signal that comes
+before it is ready ends it. For other lengths, see `man gpu-screen-recorder`.
+
+**OBS, on every system.** The **OBS replay buffer** widget starts and stops OBS's own replay buffer and saves it. In OBS,
+turn on the replay buffer (*Settings › Output*) and the WebSocket server (*Tools › WebSocket Server Settings*), then enter
+the address and password in PhoneBox's OBS settings and turn on *Allow OBS controls from the phone* in the widget's own
+options (off by default). See [Control Deck](CONTROL-DECK.md).
+
 ## Wake-on-LAN
 
 A **Wake a computer** shortcut (Settings › Shortcuts › preset *Built-in: wake a computer*) turns on another machine on

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -54,11 +55,16 @@ internal sealed class BatteryDeviceIds(string directory)
                 file.Write(RandomNumberGenerator.GetBytes(KeySize));
                 file.Flush(flushToDisk: true);
             }
+            // On Unix a move looks first and then renames over whatever is there by then: a link fails instead
+            if (!OperatingSystem.IsWindows() && (Link(temp, path) == 0 || File.Exists(path))) return;
             try { File.Move(temp, path, overwrite: false); }
             catch (IOException) when (File.Exists(path)) { }
         }
         finally { File.Delete(temp); }
     }
+
+    [DllImport("libc", EntryPoint = "link")]
+    private static extern int Link([MarshalAs(UnmanagedType.LPUTF8Str)] string from, [MarshalAs(UnmanagedType.LPUTF8Str)] string to);
 
     private static bool Private(FileStream file)
     {
