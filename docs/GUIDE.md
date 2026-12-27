@@ -436,7 +436,10 @@ stay the same. Active hours are off by default.
 
 **Claude quotas** need the sign-in of the Claude Code command-line tool (run `claude` and sign in). The Claude Desktop
 app keeps its own sign-in to itself, so with only the desktop app the widget shows the plan and says so; its sessions
-still show up in the Sessions widget.
+still show up in the Sessions widget. A Claude card whose numbers are more than 5 minutes old, or that shows an error, has a
+**↻**: a tap reads the sign-in and the usage again now. It never asks Anthropic sooner than the waits under
+[Claude quota](#security--privacy) allow, and it does not renew the sign-in. When the card says to sign in to the
+Claude Code CLI again, the sign-in itself has ended: run `claude` and sign in.
 
 **Grok quotas** need the Grok CLI sign-in (`grok login`). PhoneBox reads `~/.grok/auth.json`
 (`GROK_HOME` overrides that folder) only while an enabled page shows Grok quotas (a Quotas, CodexBar or Quota ring
@@ -2268,7 +2271,7 @@ Bytes are hexadecimal, offsets start at zero and unspecified bytes are zero.
   PhoneBox waits until Claude Code renews it. It is asked only while something reads Claude's quota: a widget that
   shows Claude, a pet that reacts to quotas, a Custom HTML widget, a quota rule that can match Claude, or a request
   for `/api/quotas` from the settings page or a script in the last 10 minutes (the panel's own requests count only for
-  what it shows). Coming back never asks sooner than the wait above allows.
+  what it shows). Coming back never asks sooner than the wait above allows, and neither does the **↻** on a Claude card.
 - **Codex quota and sessions** are read from local files in `~/.codex/sessions`. With the opt-in
   **Read live Codex quotas with the Codex CLI** setting (**Settings › General › AI quotas & CodexBar**, off by
   default), PhoneBox also queries `codex app-server` at the **Run these command-line tools every (minutes)** interval (3 to 60, default 3;

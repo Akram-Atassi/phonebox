@@ -340,6 +340,187 @@ public sealed class ClaudeQuotaScheduleTests : IDisposable
         Assert.Null(Claude(agent).Error);
     }
 
+    private static string EndingSignInJson(string token, long expiresAt, string signInEnds) =>
+        $$$"""{"claudeAiOauth":{"accessToken":"{{{token}}}","expiresAt":{{{expiresAt}}},"refreshTokenExpiresAt":{{{signInEnds}}},"subscriptionType":"max"}}""";
+
+    [Fact]
+    public async Task PastTheEndOfTheSignInTheCardSaysToSignInAgain()
+    {
+        // #1121: Claude Code can't renew a token whose sign-in has ended, so running it is not enough
+        _api.Respond(HttpStatusCode.OK, Usage);
+        var agent = Agent();
+        File.WriteAllText(Creds, EndingSignInJson("old", _t0 - Minute, (_t0 + Minute).ToString()));
+        await agent.ClaudeTickAsync(_t0, default);
+        Assert.Contains("it will refresh when the Claude Code CLI runs", Claude(agent).Error);
+
+        await agent.ClaudeTickAsync(_t0 + Minute, default);
+        Assert.Equal(QuotaMonitor.SignInEnded, Claude(agent).Error);
+        Assert.Equal(0, _api.Calls);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"soon\"")]
+    [InlineData("0")]
+    public async Task WithoutAKnownEndOfTheSignInTheMessageStays(string signInEnds)
+    {
+        File.WriteAllText(Creds, EndingSignInJson("old", _t0 - Minute, signInEnds));
+        var agent = Agent();
+        await agent.ClaudeTickAsync(_t0, default);
+        Assert.Contains("it will refresh when the Claude Code CLI runs", Claude(agent).Error);
+    }
+
+    [Fact]
+    public async Task ATokenThatStillWorksIsUsedPastTheEndOfTheSignInAndARefusalOfItSaysToSignInAgain()
+    {
+        File.WriteAllText(Creds, EndingSignInJson("last", _t0 + 7_200_000, (_t0 - Minute).ToString()));
+        _api.Respond(HttpStatusCode.OK, Usage);
+        var agent = Agent();
+        await agent.ClaudeTickAsync(_t0, default);
+        Assert.Null(Claude(agent).Error);
+
+        _api.Respond(HttpStatusCode.Unauthorized, "{}");
+        await agent.ClaudeTickAsync(_t0 + 3 * Minute, default);
+        Assert.Equal(QuotaMonitor.SignInEnded, Claude(agent).Error);
+        await agent.ClaudeTickAsync(_t0 + 4 * Minute, default); // while the refused token is waited out
+        Assert.Equal(QuotaMonitor.SignInEnded, Claude(agent).Error);
+
+        var restarted = Agent(); // the refusal comes from the shared schedule here
+        await restarted.ClaudeTickAsync(_t0 + 7 * Minute, default);
+        Assert.Equal(QuotaMonitor.SignInEnded, Claude(restarted).Error);
+        Assert.Equal(2, _api.Calls);
+    }
+
+    [Fact]
+    public async Task EachExtraFolderIsJudgedByTheEndOfItsOwnSignIn()
+    {
+        var ended = Directory.CreateDirectory(Path.Combine(_dir, "ended")).FullName;
+        File.WriteAllText(Path.Combine(ended, ".credentials.json"), EndingSignInJson("a", _t0 - Minute, (_t0 - Minute).ToString()));
+        var live = Directory.CreateDirectory(Path.Combine(_dir, "live")).FullName;
+        File.WriteAllText(Path.Combine(live, ".credentials.json"), EndingSignInJson("b", _t0 - Minute, (_t0 + 60 * Minute).ToString()));
+        var agent = Agent();
+        await agent.ExtraClaudeTickAsync([new() { Label = "ended", Dir = ended }, new() { Label = "live", Dir = live }], _t0, default);
+        Assert.Equal(QuotaMonitor.SignInEnded, Assert.Single(agent.Snapshot(), p => p.Id == "claude@ended").Error);
+        Assert.Contains("when the Claude Code CLI runs", Assert.Single(agent.Snapshot(), p => p.Id == "claude@live").Error);
+    }
+
+    private long _ticks = 5_000_000;
+
+    /// <summary>An agent whose settings show Claude and one extra account, with the test's own tick count.</summary>
+    private QuotaMonitor AgentWithWork(string work)
+    {
+        Settings(ClaudeRing, JsonSerializer.Serialize(new[] { new { label = "work", dir = work } }));
+        return new(new ConfigStore(ConfigPath), NullLogger<QuotaMonitor>.Instance)
+        {
+            ClaudeCachePath = Path.Combine(_dir, "claude-quota.json"),
+            CredentialsPath = Creds,
+            HttpHandler = _api,
+            ClaudeClock = _clock,
+            ReadKeychain = () => _keychain,
+            Ticks = () => _ticks,
+        };
+    }
+
+    [Fact]
+    public async Task ARefreshUsesARenewedSignInAtOnceForEveryAccount()
+    {
+        var work = Directory.CreateDirectory(Path.Combine(_dir, "work")).FullName;
+        SignIn("old", _t0 - Minute);
+        File.WriteAllText(Path.Combine(work, ".credentials.json"), SignInJson("old-work", _t0 - Minute));
+        _api.Respond(HttpStatusCode.OK, Usage);
+        var agent = AgentWithWork(work);
+        await agent.ClaudeReadTickAsync(_t0, default);
+
+        SignIn("renewed", _t0 + 7_200_000);
+        File.WriteAllText(Path.Combine(work, ".credentials.json"), SignInJson("renewed-work", _t0 + 7_200_000));
+        await agent.ClaudeReadTickAsync(_t0 + 10_000, default);
+        Assert.Equal(0, _api.Calls); // on its own the sign-in is looked at once a minute
+
+        var read = agent.ReadClaudeAgain();
+        Assert.False(read.IsCompleted);
+        await agent.ClaudeReadTickAsync(_t0 + 11_000, default);
+        Assert.True(read.IsCompletedSuccessfully);
+        Assert.Equal(2, _api.Calls);
+        Assert.Null(Claude(agent).Error);
+        Assert.Null(Assert.Single(agent.Snapshot(), p => p.Id == "claude@work").Error);
+    }
+
+    [Fact]
+    public async Task TapsCloseTogetherShareOneRead()
+    {
+        SignIn("token-1", _t0 + 7_200_000);
+        _api.Respond(HttpStatusCode.OK, Usage);
+        var agent = AgentWithWork(Path.Combine(_dir, "missing"));
+        Task? during = null;
+        _api.OnSend = () => during = agent.ReadClaudeAgain(); // a tap while the request runs
+        var first = agent.ReadClaudeAgain();
+        Assert.Same(first, agent.ReadClaudeAgain());
+        await agent.ClaudeReadTickAsync(_t0, default);
+        Assert.Same(first, during);
+        Assert.True(first.IsCompletedSuccessfully);
+
+        _ticks += QuotaMonitor.ClaudeAgainGapMs - 1;
+        Assert.True(agent.ReadClaudeAgain().IsCompletedSuccessfully); // too soon: nothing is asked of the loop
+        _ticks += 1;
+        Assert.False(agent.ReadClaudeAgain().IsCompleted);
+        await agent.ClaudeReadTickAsync(_t0 + 5_000, default);
+        Assert.Equal(1, _api.Calls); // read a moment ago: no request is due
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, 600, 9)] // Retry-After
+    [InlineData(HttpStatusCode.InternalServerError, null, 0)] // the back-off: a minute after the first failure
+    [InlineData(HttpStatusCode.Unauthorized, null, 25)] // the same refused token
+    public async Task ARefreshNeverAsksSoonerThanTheWait(HttpStatusCode status, int? retryAfter, int minutes)
+    {
+        SignIn("token-1", _t0 + 7_200_000);
+        _api.Respond(status, "{}", retryAfter);
+        var agent = AgentWithWork(Path.Combine(_dir, "missing"));
+        await agent.ClaudeReadTickAsync(_t0, default);
+        for (var at = _t0 + 10_000; at <= _t0 + minutes * Minute + 50_000; at += 10_000)
+        {
+            _ticks += 10_000;
+            var read = agent.ReadClaudeAgain();
+            await agent.ClaudeReadTickAsync(at, default);
+            Assert.True(read.IsCompletedSuccessfully);
+        }
+        Assert.Equal(1, _api.Calls);
+    }
+
+    [Fact]
+    public async Task ARefreshNeverSendsAnExpiredToken()
+    {
+        SignIn("old", _t0 - Minute);
+        _api.Respond(HttpStatusCode.OK, Usage);
+        var agent = AgentWithWork(Path.Combine(_dir, "missing"));
+        for (var i = 0; i < 5; i++)
+        {
+            _ = agent.ReadClaudeAgain();
+            await agent.ClaudeReadTickAsync(_t0 + i * 10_000, default);
+            _ticks += 10_000;
+        }
+        Assert.Equal(0, _api.Calls);
+        Assert.Contains("expired", Claude(agent).Error);
+    }
+
+    [Fact]
+    public async Task ARefreshReadsNothingWhileNothingShowsClaudeAndNeverHangs()
+    {
+        SignIn("token-1", _t0 + 7_200_000);
+        _api.Respond(HttpStatusCode.OK, Usage);
+        var store = Shown(ClockOnly);
+        var agent = GatedAgent(store);
+        Assert.True(agent.ReadClaudeAgain().IsCompletedSuccessfully);
+
+        Switch(store, ClaudeRing);
+        var read = agent.ReadClaudeAgain();
+        Switch(store, ClockOnly); // the widget goes before the loop takes the tap
+        await agent.ClaudeReadTickAsync(_t0, default);
+        Assert.True(read.IsCompletedSuccessfully);
+        Assert.Equal(0, _api.Calls);
+        Assert.Equal(0, agent._claudeCredentialsText.Opens);
+    }
+
     [Fact]
     public async Task ARefusalIsNotPermanent()
     {

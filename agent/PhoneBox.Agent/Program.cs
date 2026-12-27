@@ -2414,6 +2414,14 @@ app.MapGet("/api/quotas", (QuotaMonitor q, string? panel) =>
     q.Asked(panel == "1");
     return Results.Json(new { providers = q.Snapshot(), overview = q.Overview() });
 });
+// The refresh button on a Claude card: see QuotaMonitor.ReadClaudeAgain. It takes no parameters and answers like the GET,
+// once the read is done, or after 20 s with what there is.
+app.MapPost("/api/quotas/refresh", async (QuotaMonitor q, HttpContext ctx) =>
+{
+    try { await q.ReadClaudeAgain().WaitAsync(TimeSpan.FromSeconds(20), ctx.RequestAborted); }
+    catch (TimeoutException) { }
+    return Results.Json(new { providers = q.Snapshot(), overview = q.Overview() });
+});
 app.MapGet("/api/llamaswap", (LlamaSwapMonitor m) =>
 {
     // every ask keeps the router being asked for a while (LlamaSwapMonitor.IdleGap); with none, it is not asked at all

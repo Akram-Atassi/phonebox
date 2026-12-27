@@ -1257,7 +1257,7 @@
       else if (sc.toggle) toggles[sc.id] = !toggles[sc.id];
       return json({});
     }
-    if (path === '/api/quotas') return json(quotas());
+    if (path === '/api/quotas' || (path === '/api/quotas/refresh' && method === 'POST')) return json(quotas());
     // One WorkBuddy task's usage, as /api/work/usage answers it: which models answered this
     // task and what it cost today, this month and all time. The demo answers for the wb rows
     // (workbuddy:12/13/14); an unknown id says "not found", the shape the panel hides on.
