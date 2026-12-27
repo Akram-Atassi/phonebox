@@ -1819,7 +1819,7 @@ function applyShortcutIcon(b, icon, id, rev, cover, upload) {
   }, cover);
 }
 
-// Both output buttons and shortcut keys may stay mounted across an outage. Retry only interrupted
+// Device pictures and shortcut keys may stay mounted across an outage. Retry only interrupted
 // requests after settings arrive, leaving the label or built-in icon in place until the image loads.
 export function loadPanelPicture(b, url, show, cover = false) {
   const request = appliedConfigRequest;
@@ -6373,7 +6373,7 @@ export async function loadConfig() {
       watchOtherPcs(); // Settings › Display › Show prompts waiting on my other computers
       loadWeather();
     }
-    document.querySelectorAll('#pager .key, #pager .k-mini, #pager .deck-chooser .deck-button, .folder-panel .key').forEach(b => b._panelPictureAttempt?.retry?.());
+    document.querySelectorAll('#pager .key, #pager .k-mini, #pager .deck-chooser .deck-button, #pager .bt-picture, .folder-panel .key').forEach(b => b._panelPictureAttempt?.retry?.());
   } catch (_) {}
 }
 

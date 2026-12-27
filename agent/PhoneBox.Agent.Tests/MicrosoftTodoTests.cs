@@ -39,11 +39,17 @@ public sealed class MicrosoftTodoTests : IDisposable
         public List<(HttpMethod Method, Uri Uri, string? Body, string? Auth)> Calls { get; } = [];
         public TaskCompletionSource<CancellationToken> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource? PauseThird { get; init; }
+        public bool PausePatch { get; init; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = request.Content == null ? null : await request.Content.ReadAsStringAsync(ct);
             Calls.Add((request.Method, request.RequestUri!, body, request.Headers.Authorization?.ToString()));
             var answer = answers[Calls.Count - 1];
+            if (PausePatch && request.Method == HttpMethod.Patch && !Started.Task.IsCompleted)
+            {
+                Started.SetResult(ct);
+                await Task.Delay(Timeout.Infinite, ct);
+            }
             if (Calls.Count == 3 && PauseThird != null)
             {
                 Started.SetResult(ct);
@@ -61,21 +67,221 @@ public sealed class MicrosoftTodoTests : IDisposable
         JsonSerializer.SerializeToNode(Assert.IsAssignableFrom<IValueHttpResult>(result).Value)!;
     private static int? Status(IResult result) => Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode;
 
-    private async Task<Guid> Start(MicrosoftTodo agent)
+    private async Task<Guid> Start(MicrosoftTodo agent, bool write = false)
     {
-        var result = Json(await agent.Account("connect", Client, null, default));
+        var result = Json(await agent.Account("connect", Client, null, default, write));
         Assert.Equal("SHOW", (string?)result["userCode"]);
         Assert.DoesNotContain("private-", result.ToJsonString());
         return (Guid)result["attempt"]!;
     }
 
-    private async Task SignIn(MicrosoftTodo agent)
+    private async Task SignIn(MicrosoftTodo agent, bool write = false)
     {
-        var attempt = await Start(agent);
+        var attempt = await Start(agent, write);
         clock.Now = clock.Now.AddSeconds(5);
         var result = Json(await agent.Account("poll", null, attempt, default));
         Assert.True((bool)result["connected"]!);
         Assert.DoesNotContain("private-", result.ToJsonString());
+    }
+
+    private static readonly string WriteToken = Token.Replace("Tasks.Read", "Tasks.ReadWrite");
+
+    [Fact]
+    public async Task WriteRequiresDesktopOptInAndConfirmedScope()
+    {
+        var handler = new Recorded(Device, WriteToken, Fixture("lists"), Fixture("tasks"), Device, Token);
+        using var agent = Agent(handler);
+        await SignIn(agent);
+        var result = Json(await agent.Panel(() => "all", default));
+        Assert.Null(result["snapshot"]!["cards"]![0]!["task"]);
+        Assert.Equal(404, Status(await agent.Complete(() => "all", Guid.NewGuid(), default)));
+        var attempt = await Start(agent, true);
+        clock.Now = clock.Now.AddSeconds(5);
+        Assert.Equal(502, Status(await agent.Account("poll", null, attempt, default)));
+        Assert.False((bool)Json(await agent.Account("status", null, null, default))["write"]!);
+        Assert.DoesNotContain(handler.Calls, c => c.Method == HttpMethod.Patch);
+    }
+
+    [Fact]
+    public async Task OnlyCurrentOpenRowsCanBeCompletedOnceAndGraphIdsStayPrivate()
+    {
+        var handler = new Recorded(Device, WriteToken, Fixture("lists"), Fixture("tasks"), "{}",
+            Fixture("lists"), Fixture("tasks"));
+        using var agent = Agent(handler);
+        await SignIn(agent, true);
+        Assert.Contains("scope=offline_access+Tasks.ReadWrite", handler.Calls[0].Body);
+        var result = Json(await agent.Panel(() => "all", default));
+        Assert.DoesNotContain("id0", result.ToJsonString());
+        Assert.DoesNotContain("list=", result.ToJsonString());
+        var task = (Guid)result["snapshot"]!["cards"]![1]!["task"]!;
+        Assert.Equal(404, Status(await agent.Complete(() => "important", task, default)));
+        Assert.Equal(404, Status(await agent.Complete(() => "completed", task, default)));
+        Assert.Equal(404, Status(await agent.Complete(() => null, task, default)));
+        Assert.Equal(404, Status(await agent.Complete(() => "all", Guid.NewGuid(), default)));
+        Assert.True((bool)Json(await agent.Complete(() => "all", task, default))["ok"]!);
+        var patch = Assert.Single(handler.Calls, c => c.Method == HttpMethod.Patch);
+        Assert.Equal("https://graph.microsoft.com/v1.0/me/todo/lists/list%3D/tasks/id2", patch.Uri.AbsoluteUri);
+        Assert.Equal("Bearer private-access", patch.Auth);
+        Assert.Equal("""{"status":"completed"}""", patch.Body);
+        Assert.Equal(404, Status(await agent.Complete(() => "all", task, default)));
+        Assert.Single(Json(await agent.Panel(() => "all", default))["snapshot"]!["cards"]!.AsArray());
+        Assert.Null(Json(await agent.Panel(() => "completed", default))["snapshot"]!["cards"]![0]!["task"]);
+        await agent.Account("disconnect", null, null, default);
+        Assert.Equal(404, Status(await agent.Complete(() => "all", task, default)));
+        Assert.True(Lan.AllowedOverLan("/api/todo/complete"));
+    }
+
+    [Fact]
+    public async Task DisconnectCancelsInFlightWriteAndParallelTapsDoNotRepeatIt()
+    {
+        var handler = new Recorded(Device, WriteToken, Fixture("lists"), Fixture("tasks"), "{}") { PausePatch = true };
+        using var agent = Agent(handler);
+        await SignIn(agent, true);
+        var data = Json(await agent.Panel(() => "all", default));
+        var task = (Guid)data["snapshot"]!["cards"]![0]!["task"]!;
+        var first = agent.Complete(() => "all", task, default);
+        var request = await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(409, Status(await agent.Complete(() => "today", task, default)));
+        await agent.Account("disconnect", null, null, default).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(502, Status(await first.WaitAsync(TimeSpan.FromSeconds(5))));
+        Assert.True(request.IsCancellationRequested);
+        Assert.False(File.Exists(path));
+        Assert.Single(handler.Calls, call => call.Method == HttpMethod.Patch);
+    }
+
+    [Fact]
+    public async Task FailedWriteForcesFreshReadAndDoesNotLeakOrReplayTheError()
+    {
+        var handler = new Recorded(Device, WriteToken, Fixture("lists"), Fixture("tasks"),
+            """{"error":"private detail"}""", Fixture("lists"), Fixture("tasks"));
+        using var agent = Agent(handler);
+        await SignIn(agent, true);
+        var data = Json(await agent.Panel(() => "all", default));
+        var task = (Guid)data["snapshot"]!["cards"]![0]!["task"]!;
+        Assert.Equal(502, Status(await agent.Complete(() => "all", task, default)));
+        Assert.Equal(409, Status(await agent.Complete(() => "all", task, default))); // nothing more before a fresh read
+        var retry = Json(await agent.Panel(() => "all", default));
+        Assert.Equal(task, (Guid)retry["snapshot"]!["cards"]![0]!["task"]!); // the same task, read again
+        Assert.Single(handler.Calls, call => call.Method == HttpMethod.Patch);
+    }
+
+    [Fact]
+    public async Task SameTaskCannotBePatchedTwiceAcrossARefresh()
+    {
+        var handler = new Recorded(Device, WriteToken, Fixture("lists"), Fixture("tasks"), "{}",
+            Fixture("lists"), Fixture("tasks"), "{}") { PausePatch = true };
+        using var agent = Agent(handler);
+        await SignIn(agent, true);
+        async Task<Guid> FirstTask() => (Guid)Json(await agent.Panel(() => "all", default))["snapshot"]!["cards"]![0]!["task"]!;
+        var original = await FirstTask();
+        clock.Now = clock.Now.AddSeconds(59);
+        var pending = agent.Complete(() => "all", original, default);
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        clock.Now = clock.Now.AddSeconds(2);
+        var refreshed = await FirstTask();
+        Assert.Equal(original, refreshed); // a board that still shows the earlier read can tick it
+        Assert.Equal(409, Status(await agent.Complete(() => "all", refreshed, default)));
+        await agent.Account("disconnect", null, null, default);
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Single(handler.Calls, call => call.Method == HttpMethod.Patch);
+    }
+
+    [Fact]
+    public async Task TickRenewsExpiredBearerWithoutRereadingOrRetryingTheWrite()
+    {
+        var handler = new Recorded(Device, WriteToken, Fixture("lists"), Fixture("tasks"),
+            WriteToken.Replace("private-access", "renewed"), "{}");
+        using var agent = Agent(handler);
+        await SignIn(agent, true);
+        clock.Now = clock.Now.AddMinutes(58).AddSeconds(45);
+        var task = (Guid)Json(await agent.Panel(() => "all", default))["snapshot"]!["cards"]![0]!["task"]!;
+        clock.Now = clock.Now.AddSeconds(20);
+        Assert.True((bool)Json(await agent.Complete(() => "all", task, default))["ok"]!);
+        Assert.Contains("grant_type=refresh_token", handler.Calls[4].Body);
+        Assert.Equal("Bearer renewed", Assert.Single(handler.Calls, call => call.Method == HttpMethod.Patch).Auth);
+        Assert.Equal(6, handler.Calls.Count);
+    }
+
+    [Fact]
+    public async Task ManualRefreshBypassesOnlyTheRequestedCacheAndRegularReadsWaitOneMinute()
+    {
+        var updated = Fixture("tasks").Replace("Buy stamps", "Updated on laptop");
+        var handler = new Recorded(Device, Token, Fixture("lists"), Fixture("tasks"),
+            Fixture("lists"), Fixture("tasks"), Fixture("lists"), updated, Fixture("lists"), Fixture("tasks"));
+        using var agent = Agent(handler);
+        await SignIn(agent);
+        await agent.Panel(() => "all", default);
+        await agent.Panel(() => "completed", default);
+        clock.Now = clock.Now.AddSeconds(10);
+        var changed = Json(await agent.Panel(() => "all", default, force: true));
+        Assert.Contains("Updated on laptop", changed.ToJsonString());
+        await agent.Panel(() => "completed", default);
+        Assert.Equal(8, handler.Calls.Count);
+        clock.Now = clock.Now.AddSeconds(59);
+        var cached = Json(await agent.Panel(() => "all", default));
+        Assert.Equal(1000, (int)cached["refreshInMs"]!);
+        Assert.Contains("Updated on laptop", cached.ToJsonString());
+        clock.Now = clock.Now.AddSeconds(1);
+        Assert.Contains("Buy stamps", Json(await agent.Panel(() => "all", default)).ToJsonString());
+        Assert.Equal(10, handler.Calls.Count);
+    }
+
+    [Fact]
+    public async Task ManualRefreshRequiresBoardAndSharesThePendingRead()
+    {
+        var handler = new Recorded(Device, Token, Fixture("lists"), Fixture("tasks")) { PauseThird = new() };
+        using var agent = Agent(handler);
+        await SignIn(agent);
+        Assert.Equal(404, Status(await agent.Panel(() => null, default, force: true)));
+        var first = agent.Panel(() => "all", default);
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var second = agent.Panel(() => "today", default, force: true);
+        handler.PauseThird.SetResult();
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(4, handler.Calls.Count);
+    }
+
+    [Fact]
+    public async Task RejectedTickPreservesReadFailureCooldown()
+    {
+        var handler = new Recorded(Device, WriteToken, """{"error":"offline"}""", Fixture("lists"), Fixture("tasks"));
+        using var agent = Agent(handler);
+        await SignIn(agent, true);
+        Assert.Equal(503, Status(await agent.Panel(() => "all", default)));
+        Assert.Equal(409, Status(await agent.Complete(() => "all", Guid.NewGuid(), default)));
+        Assert.Equal(503, Status(await agent.Panel(() => "all", default)));
+        Assert.Equal(503, Status(await agent.Panel(() => "all", default, force: true)));
+        Assert.Equal(3, handler.Calls.Count);
+        clock.Now = clock.Now.AddMinutes(1);
+        Assert.True((bool)Json(await agent.Panel(() => "all", default))["enabled"]!);
+    }
+
+    [Fact]
+    public async Task ATaskMovedToAnotherDayIsNotTickedFromAnOldRow()
+    {
+        var moved = System.Text.RegularExpressions.Regex.Replace(Fixture("tasks"), "\\d{4}-\\d{2}-\\d{2}T", "2031-01-02T");
+        var handler = new Recorded(Device, WriteToken, Fixture("lists"), Fixture("tasks"), Fixture("lists"), moved);
+        using var agent = Agent(handler);
+        await SignIn(agent, true);
+        var dated = Json(await agent.Panel(() => "all", default))["snapshot"]!["cards"]!.AsArray().First(c => c!["date"] != null)!;
+        var now = Json(await agent.Panel(() => "all", default, true))["snapshot"]!["cards"]!.AsArray().First(c => (string?)c!["name"] == (string?)dated["name"])!;
+        Assert.NotEqual((string?)dated["date"], (string?)now["date"]);
+        Assert.Equal(404, Status(await agent.Complete(() => "all", (Guid)dated["task"]!, default)));
+        Assert.DoesNotContain(handler.Calls, call => call.Method == HttpMethod.Patch);
+    }
+
+    [Fact]
+    public async Task WritableRestartRenewsWithOptedInScopeAndRejectsStaleHandles()
+    {
+        using (var agent = Agent(new Recorded(Device, WriteToken))) await SignIn(agent, true);
+        var handler = new Recorded(WriteToken, Fixture("lists"), Fixture("tasks"));
+        using var restarted = Agent(handler);
+        var data = Json(await restarted.Panel(() => "all", default));
+        var task = (Guid)data["snapshot"]!["cards"]![0]!["task"]!;
+        Assert.Contains("scope=offline_access+Tasks.ReadWrite", handler.Calls[0].Body);
+        clock.Now = clock.Now.AddMinutes(6);
+        Assert.Equal(409, Status(await restarted.Complete(() => "all", task, default)));
+        Assert.Equal(3, handler.Calls.Count);
     }
 
     [Fact]

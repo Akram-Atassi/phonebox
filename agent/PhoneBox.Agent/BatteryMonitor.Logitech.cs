@@ -442,6 +442,13 @@ public sealed partial class BatteryMonitor
         return new DeviceBattery(name ?? LogitechUnnamed, level.Value, kind ?? KindOf(name ?? ""), charging);
     }
 
+    // A receiver slot alone cannot identify a device. Keep unnamed receivers in the
+    // list and bind named ones to the model and kind before any display-only numbering.
+    internal static DeviceBattery IdentifyLogitech(DeviceBattery device, string path, byte index) =>
+        index != LogitechDirectIndex && device.Name == LogitechUnnamed
+            ? device
+            : device.IdentifiedBy("logitech", $"{path}:{index}:{device.Kind}:{device.Name}");
+
     /// <summary>
     /// Tells two devices of the same model apart: the same Logitech device on two receivers has the same name, and
     /// the merge that follows would keep only one of them.
@@ -662,7 +669,7 @@ public sealed partial class BatteryMonitor
             var cache = state.Devices.TryGetValue(index, out var known) ? known : state.Devices[index] = new LogitechDeviceCache();
             if (QueryLogitechDevice(index, (feature, function, parameters) =>
                     LogitechStopped(stillEnabled) || Environment.TickCount64 >= deadline ? null : LogitechAsk(handle, caps, index, feature, function, parameters, deadline, out _), cache) is { } device)
-                found.Add(device);
+                found.Add(IdentifyLogitech(device, path, index));
         }
         return found;
     }

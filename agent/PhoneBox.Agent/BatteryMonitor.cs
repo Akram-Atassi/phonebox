@@ -5,7 +5,14 @@ using System.Text.RegularExpressions;
 namespace PhoneBox.Agent;
 
 /// <param name="Kind">headphones, mouse, keyboard, controller, laptop or other (for the icon).</param>
-public sealed record DeviceBattery(string Name, int Level, string Kind, bool? Charging);
+public sealed record DeviceBattery(string Name, int Level, string Kind, bool? Charging)
+{
+    // Only for matching local readings. The panel receives a keyed ID from BatteryDeviceIds.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? SourceKey { get; init; }
+
+    internal DeviceBattery IdentifiedBy(string source, string key) => this with { SourceKey = source + ":" + key };
+}
 
 /// <summary>
 /// Battery levels of wireless devices: headphones, mice, keyboards, controllers (and a laptop's own battery on Linux).
@@ -27,6 +34,7 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
     private volatile IReadOnlyList<DeviceBattery> _devices = [];
 #if WINDOWS
     private readonly object _publishLock = new();
+    private volatile IReadOnlyList<DeviceBattery> _individualDevices = [];
     private IReadOnlyList<DeviceBattery> _btDevices = [];
     private IReadOnlyList<DeviceBattery> _razerDevices = [];
     private IReadOnlyList<DeviceBattery> _corsairDevices = [];
@@ -43,6 +51,28 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
 #endif
     private long _lastRequest = NoRequest;
     private long? _readAt;
+    private volatile Task? _firstScan;
+
+    // An empty snapshot is conclusive only after all enabled readers have published.
+    // Keep serving partial results while the slower USB queries finish in the background.
+    private volatile bool _discoveryPending;
+    private int _discoveryAttempts;
+    internal bool Scanned => _firstScan?.IsCompletedSuccessfully == true && !_discoveryPending;
+
+    // One receiver sweep can span several normal 20-second polls. Only delay the
+    // picker's initial availability labels, and only for the first three passes.
+    internal void ObserveLogitechDiscovery(bool complete)
+    {
+        if (_discoveryAttempts > 0 && !_discoveryPending) return;
+        _discoveryAttempts++;
+        _discoveryPending = !complete && _discoveryAttempts < 3;
+    }
+
+    internal void TrackFirstScan(params Task?[] readers)
+    {
+        if (_firstScan is null or { IsFaulted: true } or { IsCanceled: true })
+            _firstScan = Task.WhenAll(readers.OfType<Task>());
+    }
 
     /// <summary>Corsair devices are asked only when Settings says so: reading them sends requests over USB.</summary>
     internal bool CorsairEnabled => config?.Get().Batteries.Corsair == true;
@@ -56,10 +86,12 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
     /// <summary>Logitech devices are asked only when Settings says so: reading them sends requests over USB.</summary>
     internal bool LogitechEnabled => config?.Get().Batteries.Logitech == true;
 
-    public IReadOnlyList<DeviceBattery> Snapshot()
+    public IReadOnlyList<DeviceBattery> Snapshot(bool individual = false)
     {
         Interlocked.Exchange(ref _lastRequest, Environment.TickCount64);
-#if !WINDOWS
+#if WINDOWS
+        if (individual) return _individualDevices;
+#else
         if (OperatingSystem.IsLinux() && LinuxReceiversEnabled() && _linuxDevices is { Count: > 0 } receivers)
             return SortDevices(_devices.Concat(receivers));
 #endif
@@ -89,9 +121,10 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
             {
                 _readAt = now;
 #if WINDOWS
+                var bluetooth = Task.Run(Windows, ct);
                 try
                 {
-                    var bt = await Task.Run(Windows, ct);
+                    var bt = await bluetooth;
                     lock (_publishLock)
                     {
                         _btDevices = bt;
@@ -167,6 +200,7 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                         _logitechSeen.Clear();
                         _logitechDevices = _logitechKept = [];
                         PublishWindowsDevices();
+                        ObserveLogitechDiscovery(true);
                     }
                 }
                 else if (_logitechTask is null || _logitechTask.IsCompleted)
@@ -178,13 +212,16 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                         lock (_publishLock)
                         {
                             // turned off while the devices were read: nothing of it is shown
-                            if (LogitechEnabled)
+                            var enabled = LogitechEnabled;
+                            if (enabled)
                             {
                                 _logitechDevices = logitech;
                                 _logitechKept = LogitechKeepRecent(logitech, _logitechSeen, Environment.TickCount64);
                             }
                             else { _logitechSeen.Clear(); _logitechDevices = _logitechKept = []; }
                             PublishWindowsDevices();
+                            if (_discoveryAttempts == 0 || _discoveryPending)
+                                ObserveLogitechDiscovery(!enabled || LogitechInterfaces.Values.All(s => s.SweepComplete));
                         }
                     }, ct);
                 }
@@ -211,6 +248,8 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                         }
                     }, ct);
                 }
+                if (bluetooth.IsCompletedSuccessfully)
+                    TrackFirstScan(_razerTask, _sonixTask, _vgnTask, _logitechTask, _corsairTask);
 #else
                 if (OperatingSystem.IsLinux() && (_linuxTask == null || _linuxTask.IsCompleted))
                 {
@@ -241,7 +280,11 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                         }, ct);
                     }
                 }
-                try { _devices = await Task.Run(Read, ct); }
+                try
+                {
+                    _devices = await Task.Run(Read, ct);
+                    TrackFirstScan(_linuxTask);
+                }
                 catch (Exception ex) { log.LogDebug("batteries: {Msg}", ex.Message); }
 #endif
             }
@@ -252,11 +295,21 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
     private static List<DeviceBattery> SortDevices(IEnumerable<DeviceBattery> list)
         => list.OrderBy(d => d.Kind == "laptop" ? 1 : 0).ThenBy(d => d.Name).ToList();
 
+    // The list and rules prefer one reading per model when a cable and receiver both answer.
+    // A gauge needs the selected source even when a different reading wins that merge.
+    internal static (List<DeviceBattery> List, List<DeviceBattery> Individual) WindowsBatteryViews(
+        IReadOnlyList<DeviceBattery> bluetooth, IEnumerable<DeviceBattery> usb, IReadOnlyList<DeviceBattery> kept)
+    {
+        var current = usb.ToList();
+        var list = AddKept(MergeRazerIntoBluetooth(bluetooth, current), kept);
+        return (SortDevices(list), SortDevices(bluetooth.Concat(current)));
+    }
+
 #if WINDOWS
-    // Called under _publishLock. The merge matches by name, so it serves every USB source.
+    // Called under _publishLock. Both views use the same scan, with no further device queries.
     private void PublishWindowsDevices()
-        => _devices = SortDevices(AddKept(MergeRazerIntoBluetooth(_btDevices,
-            _razerDevices.Concat(_corsairDevices).Concat(_sonixDevices).Concat(_vgnDevices).Concat(_logitechDevices)), _logitechKept));
+        => (_devices, _individualDevices) = WindowsBatteryViews(_btDevices,
+            _razerDevices.Concat(_corsairDevices).Concat(_sonixDevices).Concat(_vgnDevices).Concat(_logitechDevices), _logitechKept);
 #endif
 
 #if !WINDOWS
@@ -304,14 +357,15 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
             .Select(group => group.OrderByDescending(d => d.Node.Connected == true)
                 .ThenByDescending(d => KindOf(d.Node.Name ?? "") != "other")
                 .ThenByDescending(d => !string.IsNullOrWhiteSpace(d.Node.Name)).First())
-            .Select(d => (Name: d.Node.Name ?? "Bluetooth device", Level: d.Node.Level!.Value, d.Address)).ToList();
+            .Select(d => (Name: d.Node.Name ?? "Bluetooth device", Level: d.Node.Level!.Value, d.Address, d.Node.Id)).ToList();
 
         return readings.Select(d =>
         {
             // The same model can be paired more than once. Show the address suffix in that case only.
             var duplicate = readings.Count(x => string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase)) > 1;
             var name = duplicate && d.Address.Length > 0 ? $"{d.Name} ({d.Address[^4..]})" : d.Name;
-            return new DeviceBattery(name, d.Level, KindOf(d.Name), null);
+            return new DeviceBattery(name, d.Level, KindOf(d.Name), null)
+                .IdentifiedBy("bluetooth", (d.Address.Length > 0 ? d.Address : d.Id).ToUpperInvariant());
         }).ToList();
     }
 
@@ -374,12 +428,13 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
             var info = Sh.Run("upower", "-i", path) ?? "";
             if (LinuxDevice(path, info) is { } device)
             {
-                list.Add(device);
+                list.Add(IdentifyUpower(device, path, info));
                 if (UpowerBluetoothAddress(info) is { } own) exact.Add(own);
             }
             else if (CoarseBluetoothAddress(info) is { } address
                 && BluezBatteryLevel(Sh.Run("bluetoothctl", "info", address)) is { } level
-                && LinuxDevice(path, info, level) is { } bluetooth) coarse.Add((address, bluetooth));
+                && LinuxDevice(path, info, level) is { } bluetooth)
+                coarse.Add((address, IdentifyUpower(bluetooth, path, info)));
         }
         // UPower can list the same device a second time with a real percentage: that one is kept
         list.AddRange(WithoutExact(coarse, exact));
@@ -392,6 +447,15 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
     /// </summary>
     internal static IEnumerable<DeviceBattery> WithoutExact(IEnumerable<(string Address, DeviceBattery Reading)> coarse, IReadOnlySet<string> exact)
         => coarse.Where(c => !exact.Contains(c.Address)).DistinctBy(c => c.Address).Select(c => c.Reading);
+
+    // BlueZ and UPower can take turns reporting the same mouse. Prefer its address over
+    // a changing UPower object path, then a serial number or the source's own device path.
+    internal static DeviceBattery IdentifyUpower(DeviceBattery reading, string path, string info)
+    {
+        if (UpowerBluetoothAddress(info) is { } address) return reading.IdentifiedBy("bluez", address);
+        var serial = UpowerField(info, "serial");
+        return reading.IdentifiedBy("upower", string.IsNullOrWhiteSpace(serial) ? path : serial);
+    }
 
     /// <summary>The Bluetooth address in `upower -i`, from the path or the serial number; null for a device without one.</summary>
     internal static string? UpowerBluetoothAddress(string info)
@@ -474,15 +538,7 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
         var list = new List<DeviceBattery>();
         // Magic Mouse / Keyboard / Trackpad and other HID devices that report BatteryPercent
         var io = Sh.Run("ioreg", "-r", "-l", "-k", "BatteryPercent") ?? "";
-        string? product = null;
-        foreach (var raw in io.Split('\n'))
-        {
-            var line = raw.Trim();
-            var p = System.Text.RegularExpressions.Regex.Match(line, "\"Product\" = \"(.+)\"");
-            if (p.Success) product = p.Groups[1].Value;
-            var b = System.Text.RegularExpressions.Regex.Match(line, "\"BatteryPercent\" = (\\d+)");
-            if (b.Success && product is not null) { list.Add(new DeviceBattery(product, int.Parse(b.Groups[1].Value), KindOf(product), null)); product = null; }
-        }
+        list.AddRange(MacHidBatteries(io));
         // AirPods and other headphones: system_profiler lists their battery levels
         try
         {
@@ -495,6 +551,39 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
         }
         catch { }
         return list;
+    }
+
+    // ioreg may put a Bluetooth address in DeviceAddress or in the serial field. Match only
+    // complete addresses: partial strings and arbitrary serials are not Bluetooth identities.
+    private static string? MacAddress(string? value)
+    {
+        if (value is null || !Regex.IsMatch(value, @"\A[0-9A-Fa-f]{2}([:-]?)(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}\z")) return null;
+        var hex = value.Replace(":", "").Replace("-", "").ToUpperInvariant();
+        return hex is "000000000000" or "FFFFFFFFFFFF" ? null : hex;
+    }
+
+    // An entry without an address or serial is only identifiable while it remains registered.
+    // Don't let a reused registry number after a restart inherit a saved gauge.
+    private static readonly string MacRegistrySession = Guid.NewGuid().ToString("N");
+
+    // Properties within an ioreg entry can arrive in any order, including the serial after the level.
+    internal static IEnumerable<DeviceBattery> MacHidBatteries(string io)
+    {
+        foreach (var entry in io.Split("+-o", StringSplitOptions.RemoveEmptyEntries))
+        {
+            var product = Regex.Match(entry, "\"Product\" = \"([^\"]+)\"").Groups[1].Value;
+            if (product.Length == 0 || !int.TryParse(Regex.Match(entry, "\"BatteryPercent\" = (\\d+)").Groups[1].Value, out var level)) continue;
+            var device = new DeviceBattery(product, level, KindOf(product), null);
+            var serial = Regex.Match(entry, "\"SerialNumber\" = \"([^\"]+)\"").Groups[1].Value.Trim();
+            var address = Regex.Match(entry, "\"DeviceAddress\" = \"([^\"]+)\"").Groups[1].Value;
+            if ((MacAddress(address) ?? MacAddress(serial)) is { } key)
+                device = device.IdentifiedBy("mac-bt", key);
+            else if (serial.Length > 0)
+                device = device.IdentifiedBy("mac-hid", serial);
+            else if (Regex.Match(entry, @"^[^\r\n]*, id (0x[0-9a-fA-F]+),") is { Success: true } registry)
+                device = device.IdentifiedBy("mac-registry", MacRegistrySession + ":" + registry.Groups[1].Value);
+            yield return device;
+        }
     }
 
     internal static void AddMacBluetoothBatteries(JsonElement root, List<DeviceBattery> list)
@@ -517,9 +606,15 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                         value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString()?.TrimEnd('%'), out var level) ? level : null;
 
                     var levels = new[] { Level("device_batteryLevelLeft"), Level("device_batteryLevelRight"), Level("device_batteryLevelMain") }.Where(x => x is not null).ToList();
-                    if (levels.Count == 0 || list.Any(d => d.Name == prop.Name)) continue;
+                    if (levels.Count == 0) continue;
                     var kind = KindOf(prop.Name);
-                    list.Add(new DeviceBattery(prop.Name, levels.Min()!.Value, kind is "other" ? "headphones" : kind, null));
+                    var reading = new DeviceBattery(prop.Name, levels.Min()!.Value, kind is "other" ? "headphones" : kind, null);
+                    if (prop.Value.TryGetProperty("device_address", out var address) && address.ValueKind == JsonValueKind.String
+                        && MacAddress(address.GetString()) is { } key) reading = reading.IdentifiedBy("mac-bt", key);
+                    // Prefer the HID reading for the same address. A name alone cannot disprove
+                    // a distinct address. Keep the old fallback for two anonymous reports.
+                    if (!list.Any(d => reading.SourceKey != null ? d.SourceKey == reading.SourceKey : d.SourceKey == null && d.Name == reading.Name))
+                        list.Add(reading);
                 }
             }
         }

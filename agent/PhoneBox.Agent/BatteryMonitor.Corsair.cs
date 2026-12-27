@@ -194,7 +194,7 @@ public sealed partial class BatteryMonitor
     /// reported gone. No request is sent without the time to read its reply.
     /// </para>
     /// </summary>
-    internal static List<(int ProductId, int Level, bool Charging)> QueryCorsairInterface(
+    internal static List<(int ProductId, int Level, bool Charging, byte Target)> QueryCorsairInterface(
         int interfacePid,
         CorsairInterfaceState state,
         Func<byte, byte, CorsairReply?> get,
@@ -202,7 +202,7 @@ public sealed partial class BatteryMonitor
         Func<long>? clock = null)
     {
         var now = clock ?? (() => Environment.TickCount64);
-        var found = new List<(int ProductId, int Level, bool Charging)>();
+        var found = new List<(int ProductId, int Level, bool Charging, byte Target)>();
         bool OutOfTime() => deadlineMs is { } deadline && deadline - now() < CorsairReplyTimeoutMs;
         var unanswered = false;
         var asked = false; // a request went out
@@ -219,7 +219,7 @@ public sealed partial class BatteryMonitor
         if (CorsairDevices.ContainsKey(interfacePid))
         {
             var own = QueryCorsairBattery(CorsairDirectTarget, Ask);
-            if (own.Level is { } ownLevel) found.Add((interfacePid, ownLevel, own.Charging == true));
+            if (own.Level is { } ownLevel) found.Add((interfacePid, ownLevel, own.Charging == true, CorsairDirectTarget));
             return found;
         }
         if (!CorsairReceivers.Contains(interfacePid)) return found;
@@ -261,7 +261,7 @@ public sealed partial class BatteryMonitor
             if (state.ProductIds.TryGetValue(target, out var pid) && CorsairDevices.ContainsKey(pid))
             {
                 var battery = QueryCorsairBattery(target, Ask);
-                if (battery.Level is { } level) found.Add((pid, level, battery.Charging == true));
+                if (battery.Level is { } level) found.Add((pid, level, battery.Charging == true, target));
             }
             // an unanswered request counts; a full answer clears the count; a query cut short leaves it as it was
             if (unanswered) state.Misses[target] = state.Misses.GetValueOrDefault(target) + 1;
@@ -346,7 +346,7 @@ public sealed partial class BatteryMonitor
             foreach (var gone in CorsairInterfaces.Keys.Where(k => !present.Contains(k)).ToArray())
                 CorsairInterfaces.TryRemove(gone, out _);
 
-        return (MergeRazerIntoBluetooth([], readings), lastError);
+        return (readings, lastError); // PublishWindowsDevices merges only the list view.
     }
 
     /// <summary>Readings of one interface, or null when it is not one to ask.</summary>
@@ -371,7 +371,8 @@ public sealed partial class BatteryMonitor
         var found = QueryCorsairInterface(pid, state,
             (target, property) => CorsairGet(rwHandle, caps, state, target, property), deadline);
 
-        return found.Select(d => CorsairDeviceBattery(d.ProductId, d.Level, d.Charging)).ToList();
+        return found.Select(d => CorsairDeviceBattery(d.ProductId, d.Level, d.Charging)
+            .IdentifiedBy("corsair", $"{path}:{d.Target}:{d.ProductId}")).ToList();
     }
 
     private static CorsairReply? CorsairGet(SafeFileHandle handle, HIDP_CAPS caps, CorsairInterfaceState state,

@@ -1,4 +1,4 @@
-import { $, API, BROWSER, D, setText, degText, pcDeg, cpuModel, curPage, pages, PANEL_HEADERS, PREVIEW, LOCALE, Q_STYLE, providerLogo, agentClock, ago, api, bridge, cfg, cfgVersion, configMark, configReadSince, localWriteStored, loadConfig, noteFrameTouch, frameSwipe, online, wakeComputer, color, cssVar, rulesPaused, toggleRulesPause, fillIcon, fmtDur, fmtHM, fmtMem, fmtReset, gotoPageRef, gpuMem, gpusOf, h, en, haptic, icon, openSheet, paceInfo, pad, pairedPcs, quotaProviders, r1, shortDur, shortGpu, store, switchPc, t, tick, toast, transport, emo, labelled, rich, tp, tpv, quotaText, clockNow, wallNow, wallTime } from '../main.js';
+import { $, API, BROWSER, D, setText, degText, pcDeg, cpuModel, curPage, pages, PANEL_HEADERS, PREVIEW, LOCALE, Q_STYLE, providerLogo, agentClock, ago, api, bridge, cfg, cfgVersion, configMark, configReadSince, localWriteStored, loadConfig, loadPanelPicture, ringSvg, noteFrameTouch, frameSwipe, online, wakeComputer, color, cssVar, rulesPaused, toggleRulesPause, fillIcon, fmtDur, fmtHM, fmtMem, fmtReset, gotoPageRef, gpuMem, gpusOf, h, en, haptic, icon, openSheet, paceInfo, pad, pairedPcs, quotaProviders, r1, shortDur, shortGpu, store, switchPc, t, tick, toast, transport, emo, labelled, rich, tp, tpv, quotaText, clockNow, wallNow, wallTime } from '../main.js';
 import { W } from '../registry.js';
 import { batteryStep, batteryTime } from './battery-pace.js';
 import { bindCpuDetails } from './basic.js';
@@ -415,19 +415,78 @@ W.hadash = {
 
 // Battery levels of the PC's wireless devices (agent: BatteryMonitor) and, optionally, the panel phone itself.
 export const BAT_ICONS = { headphones: '🎧', mouse: '🖱️', keyboard: '⌨️', controller: '🎮', laptop: '💻', pen: '🖊️', phone: '📱', other: '🔋' };
+function panelBattery() {
+  if (!bridge) return null;
+  try {
+    const b = JSON.parse(bridge.battery());
+    if (b.level >= 0) return { name: tp('This phone'), level: b.level, kind: 'phone', charging: b.plugged };
+  } catch (_) {}
+  return null;
+}
+
+const batteryColor = (level, low) => level <= low ? '#ef4444' : level <= low * 2 ? '#f59e0b' : '#22c55e';
+
+function batteryGauge(box, o, low) {
+  const selected = o.device;
+  const phone = selected === 'phone';
+  if (!phone && (!selected?.id || !selected.name || !selected.kind)) {
+    box.append(h('div', 'empty', t('s.batteries.choose')));
+    return { update() {} };
+  }
+  const name = phone ? tp('This phone') : selected.name;
+  const kind = phone ? 'phone' : selected.kind;
+  const picture = h('div', 'bt-picture', emo(BAT_ICONS[kind] || '🔋'));
+  const pct = h('b', 'bt-pct');
+  const dial = h('div', 'g-dial', h('div', 'g-val', picture, pct));
+  const label = h('div', 'bt-name', name);
+  label.title = name;
+  dial.setAttribute('role', 'img');
+  box.append(h('div', 'bt-single', dial, label));
+  if (typeof o.picture === 'string' && /^[a-f0-9]{64}$/.test(o.picture)) {
+    loadPanelPicture(picture, API + '/shortcuts/icon?output=true&id=' + o.picture, img => {
+      img.alt = '';
+      picture.replaceChildren(img);
+    });
+  }
+  let last;
+  const render = device => {
+    const level = device?.level;
+    const available = Number.isFinite(level) && level >= 0 && level <= 100;
+    const charging = available && device.charging;
+    const key = available ? level + ':' + charging : 'missing';
+    if (last === key) return;
+    last = key;
+    dial.classList.toggle('missing', !available);
+    dial.style.setProperty('--qc', available ? batteryColor(level, low) : 'transparent');
+    if (dial.firstElementChild.tagName === 'svg') dial.firstElementChild.remove();
+    dial.insertAdjacentHTML('afterbegin', ringSvg(available ? level : 0)); // numbers only
+    pct.replaceChildren(charging ? emo('⚡') : '', available ? level + '%' : '—');
+    dial.setAttribute('aria-label', name + ' · ' + (available ? level + '%' : t('s.js.unavailable')));
+  };
+  render(null);
+  const update = every(20_000, async () => {
+    let devices;
+    try { devices = (await api('/batteries?individual=true')).devices; } catch (_) {}
+    // A sleeping device must not show another device's charge or a stale reading.
+    const matches = devices?.filter(d => d.id === selected.id);
+    render(matches?.length === 1 ? matches[0] : null);
+  });
+  return { update: phone ? () => render(panelBattery()) : update };
+}
+
 W.batteries = {
   needs: ['tick'],
   create(box, { o }) {
     const low = +o.low || 20;
+    if (o.layout === 'single') return batteryGauge(box, o, low);
     let data = null, lastKey = '';
     const list = h('div', 'bt-list');
     box.append(h('div', 'w-title', o.title || en('Batteries')), list);
     const load = async () => { try { data = await api('/batteries'); } catch (_) {} };
     const render = () => {
       const devices = [...(data?.devices || [])];
-      if (o.phone !== false && bridge) {
-        try { const b = JSON.parse(bridge.battery()); if (b.level >= 0) devices.push({ name: tp('This phone'), level: b.level, kind: 'phone', charging: b.plugged }); } catch (_) {}
-      }
+      const phone = o.phone !== false && panelBattery();
+      if (phone) devices.push(phone);
       const loading = !data && !devices.length;
       const key = JSON.stringify([loading, devices, box.clientHeight]);
       if (key === lastKey) return;
@@ -437,7 +496,7 @@ W.batteries = {
       // Keep the bars aligned and reserve room for a bolt only while a displayed device is charging.
       list.classList.toggle('has-charging', devices.some(d => d.charging));
       list.replaceChildren(...devices.map((d) => {
-        const col = d.level <= low ? '#ef4444' : d.level <= low * 2 ? '#f59e0b' : '#22c55e';
+        const col = batteryColor(d.level, low);
         const row = h('div', 'bt-row' + (d.level <= low ? ' low' : ''),
           h('span', 'bt-ico', emo(BAT_ICONS[d.kind] || '🔋')),
           h('span', 'bt-name', d.name),

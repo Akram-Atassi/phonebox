@@ -245,8 +245,8 @@ public static class Lan
         || path == "/api/websites"
         // the Task board widget: card titles, due dates, board, list and label names (read-only; never the key, the token or a
         // link), and opening a card on the PC by id, which the agent checks against the widget's own option and its own list
-        // Read-only tasks for a configured board. Microsoft sign-in stays local.
-        || path == "/api/todo"
+        // Task summaries and opt-in completion of a displayed task. Sign-in stays local.
+        || path == "/api/todo" || path == "/api/todo/complete"
         || path == "/api/trello" || path == "/api/trello/open"
         // the Task board widget with GitHub as its source: the issues' numbers, titles and tasks for a widget of this phone
         // (never the repositories asked for, the rest of the issue or the address behind a link), and ticking one of those

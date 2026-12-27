@@ -1803,6 +1803,24 @@ html.pb-native-video .cam-video { visibility: hidden !important; }
   .bt-bar { height: 5px; }
   .bt-pct { font-size: inherit; }
 }
+.bt-single { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.bt-single .g-dial { height: 74%; height: min(77cqh, 94cqw); }
+/* Keep wide readings such as 100% nearer the widest part of the ring. */
+.bt-single .g-val { flex-direction: column; gap: 3%; padding-bottom: 8%; }
+.bt-picture { display: flex; justify-content: center; width: 46%; height: 33%; }
+.bt-picture img { width: 100%; height: 100%; object-fit: contain; }
+.bt-single .g-val svg { transform: none; }
+.bt-single .bt-pct { font-size: min(13.5cqh, 16.5cqw); line-height: 1; }
+.bt-single .bt-pct svg { position: absolute; top: 0; right: 0; width: 19%; height: 19%; }
+.bt-single .bt-name { max-width: 100%; font-size: clamp(10px, 14cqh, 16px); font-weight: 600; }
+.bt-single .missing .g-val { color: var(--muted); }
+@container (max-height: 68px) {
+  .bt-single { flex-direction: row; gap: 6px; }
+  .bt-single .g-dial { height: min(98cqh, 50cqw); }
+  .bt-single .bt-pct { font-size: min(23cqh, 12cqw); }
+  .bt-single .g-val { padding-bottom: 0; }
+  .bt-single .bt-picture { display: none; }
+}
 .w-obs { padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
 .obs-top { display: flex; gap: 6px; }
 .obs-pill { flex: 1; display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .07); min-width: 0; }
@@ -2979,6 +2997,11 @@ body[data-theme="white"] .gs-star { color: #8a5a00; }
 .tb-list::-webkit-scrollbar { display: none; }
 .tb-row { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; font: inherit; font-size: 13px; color: inherit; text-align: start; background: none; border: 0; padding: 0; }
 button.tb-row { cursor: pointer; }
+.w-trello .tb-title { overflow: visible; }
+.tb-heading { overflow: hidden; text-overflow: ellipsis; }
+.tb-refresh { min-width: 28px; margin-inline-end: 0; }
+.tb-check { flex: none; width: 24px; height: 24px; margin: 2px 0; cursor: pointer; accent-color: currentColor; }
+.tb-check:disabled { opacity: .5; cursor: wait; }
 .tb-labels { flex: none; display: flex; flex-direction: column; gap: 2px; width: 4px; align-self: stretch; justify-content: center; }
 .tb-label { width: 4px; min-height: 6px; flex: 1; max-height: 14px; border-radius: 2px; background: var(--dim); }
 .tb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

@@ -1953,10 +1953,10 @@
       return (demoClipboard || []).some((it) => it.id === id) ? json({ ok: true }) : json({ error: 'That copy is gone' }, 404);
     }
     if (path === '/api/batteries') return json({ devices: [
-      { name: 'WH-1000XM5', level: 64, kind: 'headphones', charging: null },
-      { name: 'MX Master 3S', level: 85, kind: 'mouse', charging: null },
-      { name: 'MX Keys', level: 18, kind: 'keyboard', charging: null },
-      { name: 'Xbox Wireless Controller', level: 40, kind: 'controller', charging: null },
+      { id: 'demo-battery-1', name: 'WH-1000XM5', level: 64, kind: 'headphones', charging: null },
+      { id: 'demo-battery-2', name: 'MX Master 3S', level: 85, kind: 'mouse', charging: null },
+      { id: 'demo-battery-3', name: 'MX Keys', level: 18, kind: 'keyboard', charging: null },
+      { id: 'demo-battery-4', name: 'Xbox Wireless Controller', level: 40, kind: 'controller', charging: null },
     ] });
     // photo frame: like the agent, ids from an enabled page's widget, then one image by id (generated pictures here)
     if (path === '/api/photos') { const c = await config(); return json(photosOn(c) ? { ids: DEMO_PHOTOS.map((p) => p[0]), error: null, scanning: false } : { ids: [], error: 'Add a Photo frame widget to a page to show photos', scanning: false }); }

@@ -79,6 +79,13 @@ test('text a user typed is shown as text', async ({ page }) => {
   await expect(sentence(card).locator('b, img')).toHaveCount(0);
 });
 
+test('user text that looks like a placeholder is shown as text, never substituted (#1680 follow-up)', async ({ page }) => {
+  const card = (await openRules(page, 'en', [
+    { id: 'x', name: 'X', enabled: true, when: 'process-running', match: '{then}', then: 'notify', text: '{when} later', whileActive: false },
+  ])).first();
+  await expect(sentence(card)).toHaveText('When an app is running (matching {then}), show the notification “{when} later”.');
+});
+
 test('the phone battery conditions are offered, default to 20 and 80, and save', async ({ page }) => {
   const card = (await openRules(page, 'en', [
     { id: 'p', name: 'Phone', enabled: true, when: 'session-waiting', then: 'notify', whileActive: false },

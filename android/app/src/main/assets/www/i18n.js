@@ -18241,10 +18241,14 @@
     if (s === undefined) s = STRINGS.en[key];
     if (s === undefined) return key;
     if (vars) {
-      for (const [k, v] of Object.entries(vars)) {
-        const text = v == null ? '' : String(v);
-        s = s.split(`{${k}}`).join(text && BY_CODE.get(active).dir === 'rtl' ? '\u2068' + text + '\u2069' : text);
-      }
+      // one pass: text handed in as a value is never scanned again, so a value that itself contains
+      // "{then}" (or any other placeholder name) stays literal instead of being substituted in its turn
+      const rtl = BY_CODE.get(active).dir === 'rtl';
+      s = s.replace(/\{([^{}]+)\}/g, (m, k) => {
+        if (!Object.prototype.hasOwnProperty.call(vars, k)) return m;
+        const text = vars[k] == null ? '' : String(vars[k]);
+        return text && rtl ? '\u2068' + text + '\u2069' : text;
+      });
     }
     return s;
   }

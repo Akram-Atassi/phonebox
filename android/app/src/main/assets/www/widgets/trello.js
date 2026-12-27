@@ -5,6 +5,8 @@ import { createTaskLists } from './task-lists.js';
 
 // ---------------------------------------------------------------- Task board: Trello, GitHub, Microsoft To Do, Jira or Linear
 // Microsoft boards fetch only their chosen view while visible. Dates are calendar days, not Trello timestamps.
+// Other visible To Do boards pick up a change on their next update. Hidden boards wait until shown.
+let todoVersion = 0;
 const VIEWS = new Map([['all', 'All tasks'], ['today', 'Due today'], ['important', 'Important'],
   ['planned', 'Planned'], ['completed', 'Completed']]);
 
@@ -58,7 +60,7 @@ function when(card) {
     : d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
 }
 
-function row(card, canOpen, open) {
+function row(card, canOpen, open, complete, pending) {
   const group = dueGroup(card);
   const labels = h('span', 'tb-labels', ...(card.labels || []).slice(0, 4).map((l) => {
     const dot = h('span', 'tb-label');
@@ -71,6 +73,19 @@ function row(card, canOpen, open) {
     labels,
     h('span', 'tb-main', h('span', 'tb-name', card.star ? '★ ' + card.name : card.name), h('span', 'tb-where', card.board ? `${card.board} · ${card.list}` : card.list)),
     h('span', 'tb-due', card.done ? '✓' : when(card)));
+  if (complete && card.task && !card.done) {
+    const tick = h('input', 'tb-check');
+    tick.type = 'checkbox';
+    tick.dataset.task = card.task;
+    tick.setAttribute('aria-label', t('todo.complete') + ' · ' + card.name);
+    tick.disabled = pending.has(card.task);
+    tick.onclick = (event) => {
+      event.preventDefault();
+      tick.disabled = true;
+      complete(card.task);
+    };
+    el.prepend(tick);
+  }
   if (card.id) el.dataset.card = card.id;
   if (canOpen) { el.type = 'button'; el.onclick = () => open(card); }
   return el;
@@ -90,10 +105,35 @@ W.trello = {
     const listed = listedBoards(o.boards);
     let data = null, failed = false, lastKey = '', busy = false;
     const heading = todo ? I18n.tc(VIEWS.get(o.view) || 'All tasks') : t('w.trello.title');
-    const title = h('div', 'w-title', heading, h('span', 'w-sub', ''));
+    const title = h('div', 'w-title', todo ? h('span', 'tb-heading', heading) : heading, h('span', 'w-sub', ''));
     const body = h('div', 'tb-body');
     box.append(title, body);
-    const load = () => api(path, 'GET', todo ? 20000 : 8000).then((r) => { data = r; failed = false; }, () => { failed = true; return false; });
+    const pending = new Set();
+    let revision = 0, seenVersion = todoVersion;
+    const load = async (force = false) => {
+      const current = ++revision;
+      try {
+        const result = await api(force ? path + '&refresh=true' : path, 'GET', todo ? 20000 : 8000);
+        if (current === revision) { data = result; failed = false; }
+      } catch {
+        if (current === revision) failed = true;
+        return false;
+      }
+    };
+    const complete = async (task) => {
+      if (pending.has(task)) return;
+      pending.add(task);
+      try {
+        await api('/todo/complete' + mine + '&task=' + encodeURIComponent(task), 'POST', 20000);
+      } catch {
+        toast(t('sess.failed'), 'err');
+      } finally {
+        pending.delete(task);
+        // Refresh even after a lost reply. Never repeat a write automatically.
+        todoVersion++;
+        if (visible()) readTasks();
+      }
+    };
     const open = async (card) => {
       if (busy) return;
       busy = true;
@@ -148,17 +188,61 @@ W.trello = {
       const before = last?.dataset.list === from ? last : null;
       const top = before?.scrollTop || 0;
       const focused = before?.contains(document.activeElement) ? document.activeElement.dataset.card : null;
-      const list = h('div', 'tb-list', ...shown.map((c) => row(c, canOpen, open)));
+      const tasks = (el) => [...el.querySelectorAll('.tb-check')];
+      const ticked = before ? tasks(before).indexOf(document.activeElement) : -1;
+      const list = h('div', 'tb-list', ...shown.map((c) => row(c, canOpen, open, todo ? complete : null, pending)));
       list.dataset.list = from;
       body.replaceChildren(list);
       list.scrollTop = top;
+      if (ticked >= 0) { // the same task's checkbox, or the one that took its place
+        const now = tasks(list), task = tasks(last)[ticked].dataset.task;
+        (now.find((c) => c.dataset.task === task) || now[Math.min(ticked, now.length - 1)])?.focus({ preventScroll: true });
+      }
       if (focused) [...list.children].find((r) => r.dataset.card === focused)?.focus({ preventScroll: true }); // not scrolled back to it
     };
-    const tick = every(60_000, async () => { const ok = await load(); render(); return ok; }, 15_000);
-    return { update: () => {
-      if (todo && (document.hidden || !pulseShown(box))) return;
-      tick();
+    if (!todo) {
+      const tick = every(60_000, async () => { const ok = await load(); render(); return ok; }, 15_000);
+      return { update: () => { tick(); render(); } };
+    }
+
+    const button = h('button', 'sl-refresh tb-refresh', h('span', null, '↻'));
+    button.type = 'button';
+    button.title = t('w.slack.refresh');
+    button.setAttribute('aria-label', button.title);
+    title.classList.add('tb-title');
+    title.append(button);
+    let nextRead = 0, stopped = false;
+    const visible = () => !stopped && !document.hidden && pulseShown(box);
+    const readTasks = async (force = false) => {
+      seenVersion = todoVersion;
+      nextRead = Infinity;
+      button.disabled = true;
+      button.classList.add('busy');
+      const work = load(force);
+      const current = revision;
+      await work;
+      if (stopped || current !== revision) return;
+      button.disabled = false;
+      button.classList.remove('busy');
+      // A shared cache may already be nearly a minute old. Schedule from its remaining lifetime.
+      nextRead = Date.now() + (failed ? 15_000 : Math.min(60_000, data?.refreshInMs || 60_000));
+      lastKey = '';
       render();
-    } };
+    };
+    const refresh = () => { if (visible() && !button.disabled) readTasks(true); };
+    button.onclick = refresh;
+    window.addEventListener('phonebox-refresh', refresh);
+    return {
+      update: () => {
+        if (!visible()) return;
+        if (todoVersion !== seenVersion || Date.now() >= nextRead) readTasks();
+        render();
+      },
+      destroy: () => {
+        stopped = true;
+        revision++;
+        window.removeEventListener('phonebox-refresh', refresh);
+      }
+    };
   },
 };
