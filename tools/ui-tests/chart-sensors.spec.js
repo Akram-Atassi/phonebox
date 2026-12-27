@@ -50,6 +50,28 @@ test('chart hideTitle option hides the header row only when strictly true', asyn
   await expect(cards.nth(3).locator('.s-main b')).toBeVisible();
 });
 
+test('chart title option replaces the computed label, and an empty or blank one keeps it (#2617)', async ({ page }) => {
+  await page.goto('/panel/style.css');
+  await page.evaluate(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      night: { enabled: false }, shortcuts: [],
+      pages: [{ id: 'charts', title: 'Charts', widgets: [
+        { id: 'titled', type: 'chart', x: 0, y: 0, w: 3, h: 3, options: { title: 'Disk C:', metrics: ['disk'] } },
+        { id: 'blank', type: 'chart', x: 3, y: 0, w: 3, h: 3, options: { title: '  ', metrics: ['ram', 'cpu'] } },
+        { id: 'titled-hidden', type: 'chart', x: 6, y: 0, w: 3, h: 3, options: { title: 'Disk D:', metrics: ['disk'], hideTitle: true } },
+        { id: 'titled-multi', type: 'chart', x: 9, y: 0, w: 3, h: 3, options: { title: 'Overview', metrics: ['ram', 'cpu'] } },
+      ] }]
+    }));
+  });
+  await page.goto('/panel/');
+  const cards = page.locator('.w-chart');
+  await expect(cards).toHaveCount(4);
+  await expect(cards.nth(0).locator('.s-label')).toHaveText('Disk C:');
+  await expect(cards.nth(1).locator('.s-label')).toHaveText('Memory · Processor');
+  await expect(cards.nth(2).locator('.s-head')).toHaveCount(0);
+  await expect(cards.nth(3).locator('.s-label')).toHaveText('Overview');
+});
+
 test('Pages shows Windows sensor setup and the state reported by the agent', async ({ page }) => {
   await page.goto('/settings/');
   // the page asks for the same report by itself: the first answer is waited for, and every later one is the test's
